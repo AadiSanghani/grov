@@ -30,7 +30,7 @@ export default async function RootLayout({
   const defaultSidebarOpen = cookieStore.get(SIDEBAR_COOKIE_NAME)?.value !== "false"
 
   return (
-    <ClerkProvider>
+    <ClerkProvider signInFallbackRedirectUrl="/dashboard" signUpFallbackRedirectUrl="/dashboard">
       <html lang="en" className={geist.variable}>
         <body>
           <a href="#main-content" className="skip-link">

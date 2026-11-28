@@ -10,10 +10,6 @@ const chapters = [
   { id: 'investments', label: 'Investments', title: 'What’s in', emphasis: 'your mix?', description: 'See your holdings, review your allocation, and follow portfolio performance over time.', object: 'The portfolio', caption: 'Portfolio allocation', rows: [['Equities', '55%'], ['Funds', '35%'], ['Cash', '10%']] },
 ] satisfies { id: Scene; label: string; title: string; emphasis: string; description: string; object: string; caption: string; rows: string[][] }[]
 
-function Login() {
-  return <Link href="/sign-in" className="pocket-login">Log in <span aria-hidden="true">↗</span></Link>
-}
-
 function Chapter({ index }: { index: number }) {
   const chapter = chapters[index]
   return <section id={chapter.id} className="pocket-band" aria-labelledby={`${chapter.id}-heading`}>
@@ -29,12 +25,15 @@ function Chapter({ index }: { index: number }) {
   </section>
 }
 
-export function PocketLanding() {
+export function PocketLanding({ signedIn }: { signedIn: boolean }) {
+  const entryLink = <Link href={signedIn ? '/dashboard' : '/sign-in'} className="pocket-login">
+    {signedIn ? 'Open dashboard' : 'Log in'} <span aria-hidden="true">↗</span>
+  </Link>
   return <div className="pocket" id="pocket-guide">
     <header className="pocket-header">
       <span className="grov-wordmark">Grov<i aria-hidden="true" /></span>
       <nav aria-label="Pocket guide chapters">{chapters.map(chapter => <a key={chapter.id} href={`#${chapter.id}`}>{chapter.label}</a>)}</nav>
-      <Login />
+      {entryLink}
     </header>
     <div className="pocket-opening">
       <section id="wallet" className="pocket-band" aria-labelledby="wallet-heading">
@@ -42,7 +41,7 @@ export function PocketLanding() {
           <div className="pocket-kicker">A pocket guide to Grov</div>
           <h1 id="wallet-heading">Small change.<br /><em>Big picture.</em></h1>
           <p>See what you own, what you owe, and where your money goes.</p>
-          <Login />
+          {entryLink}
         </div>
         <PocketScene scene="wallet" />
         <div className="pocket-foot"><span>01 / The pocket wallet</span><a href="#transactions">Scroll to unpack ↓</a></div>
@@ -53,7 +52,7 @@ export function PocketLanding() {
     {chapters.slice(1).map((chapter, index) => <Chapter key={chapter.id} index={index + 1} />)}
     <footer className="pocket-close">
       <div><div className="pocket-kicker">Back in your pocket</div><h2>Your money awaits.</h2></div>
-      <Login />
+      {entryLink}
     </footer>
     <PocketMotion />
   </div>

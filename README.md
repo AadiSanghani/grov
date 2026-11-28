@@ -13,7 +13,7 @@ Personal finance web app: accounts, transactions, reports, trips, and investment
 - **Reports** — Period overview, cash flow, spending, and income with category drill-downs
 - **Trips** — Trip tracking linked to transactions  
 
-Signed-out visitors see the Pocket Objects landing page at `/`. Signed-in visitors to `/` go to `/dashboard`, preserving dashboard filters. Sign-in and sign-up remain public; workspace pages and API routes require authentication.
+Everyone sees the Pocket Objects landing page at `/`. Signed-out visitors can log in; signed-in visitors can open `/dashboard`. After login, visitors go to their requested workspace page or, by default, the dashboard.
 
 ## Tech stack
 
