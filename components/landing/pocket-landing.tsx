@@ -53,7 +53,7 @@ export function PocketLanding() {
     {chapters.slice(1).map((chapter, index) => <Chapter key={chapter.id} index={index + 1} />)}
     <footer className="pocket-close">
       <div><div className="pocket-kicker">Back in your pocket</div><h2>Your money awaits.</h2></div>
-      <div className="flex flex-wrap items-center gap-6"><Link href="/privacy" className="underline underline-offset-4">Privacy</Link><Login /></div>
+      <Login />
     </footer>
     <PocketMotion />
   </div>
