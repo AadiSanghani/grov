@@ -14,8 +14,7 @@ import { getCategories, type Category } from "@/lib/categories"
 import { getTransactionsInRange } from "@/lib/transactions"
 import type { Transaction } from "@/lib/types"
 import type { AccountMap } from "@/components/mermaid-sankey"
-import { findCategoryByValue, getSpendingAmount } from "@/lib/utils"
-import { isReportIncome, previousReportRange, reportCurrency, reportTrend, summarizeReport, toReportAccountMap } from "@/lib/report-summary"
+import { groupReportCategories, previousReportRange, reportCurrency, reportTrend, summarizeReport, toReportAccountMap } from "@/lib/report-summary"
 
 interface OverviewData {
   period: { startDate: string; endDate: string }
@@ -25,21 +24,9 @@ interface OverviewData {
   previousTransactions: Transaction[] | null
 }
 
-function categoryRows(transactions: Transaction[], categories: Category[], predicate: (transaction: Transaction) => boolean, amountOf: (transaction: Transaction) => number) {
-  const totals = new Map<string, number>()
-  for (const transaction of transactions) {
-    if (!predicate(transaction)) continue
-    totals.set(transaction.category, (totals.get(transaction.category) ?? 0) + amountOf(transaction))
-  }
-  return [...totals.entries()]
-    .map(([value, amount]) => ({ value, amount, name: findCategoryByValue(categories, value)?.label ?? value }))
-    .sort((left, right) => right.amount - left.amount)
-    .slice(0, 5)
-}
-
 function Breakdown({ title, rows, total, href }: {
   title: string
-  rows: ReturnType<typeof categoryRows>
+  rows: ReturnType<typeof groupReportCategories>["rows"]
   total: number
   href: string
 }) {
@@ -50,7 +37,7 @@ function Breakdown({ title, rows, total, href }: {
           {rows.map((row) => (
             <Link key={row.value} href={`${href}?category=${encodeURIComponent(row.value)}`} className="group block rounded-lg px-2 py-3 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
               <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="min-w-0 truncate font-medium group-hover:text-primary">{row.name}</span>
+                <span className="min-w-0 truncate font-medium group-hover:text-primary">{row.label}</span>
                 <span className="shrink-0 font-semibold tabular-nums">{reportCurrency.format(row.amount)}</span>
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -67,7 +54,7 @@ function Breakdown({ title, rows, total, href }: {
 export function ReportsOverview() {
   const { startDate, endDate, timeline } = useReportsContext()
   const [data, setData] = useState<OverviewData | null>(null)
-  const [loadedPeriod, setLoadedPeriod] = useState<string | null>(null)
+  const loadedPeriod = data ? `${data.period.startDate} to ${data.period.endDate}` : null
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
@@ -88,7 +75,6 @@ export function ReportsOverview() {
         if (!active) return
         const accountsMap = toReportAccountMap(accounts ?? [])
         setData({ period: { startDate, endDate }, transactions: transactions ?? [], accountsMap, categories: (categories ?? []) as Category[], previousTransactions })
-        setLoadedPeriod(`${startDate} to ${endDate}`)
       } catch (fetchError) {
         console.error("Failed to load reports overview:", fetchError)
         if (active) setError("Unable to load this period. Please try again.")
@@ -104,8 +90,8 @@ export function ReportsOverview() {
     if (!data) return null
     const summary = summarizeReport(data.transactions, data.accountsMap)
     const previous = data.previousTransactions ? summarizeReport(data.previousTransactions, data.accountsMap) : null
-    const spending = categoryRows(data.transactions, data.categories, (transaction) => transaction.transaction_type === "outgoing", getSpendingAmount)
-    const income = categoryRows(data.transactions, data.categories, (transaction) => isReportIncome(transaction, data.accountsMap), (transaction) => Number(transaction.amount) || 0)
+    const spending = groupReportCategories(data.transactions, data.categories, data.accountsMap, "spending").rows.slice(0, 5)
+    const income = groupReportCategories(data.transactions, data.categories, data.accountsMap, "income").rows.slice(0, 5)
     return { summary, previous, spending, income, trend: reportTrend(data.transactions, data.accountsMap, data.period.startDate, data.period.endDate) }
   }, [data])
 

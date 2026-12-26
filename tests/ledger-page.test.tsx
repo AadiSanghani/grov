@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { ReactNode } from "react"
 import Transactions from "@/app/transactions/page"
 import type { Transaction } from "@/lib/types"
 import type { LedgerPage } from "@/lib/ledger/pagination"
@@ -21,20 +20,6 @@ vi.mock("@/lib/accounts", () => ({ getAccounts: actions.accounts }))
 vi.mock("@/lib/categories", () => ({ getCategories: actions.categories }))
 vi.mock("@/lib/telemetry", () => ({ trackEvent: vi.fn() }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock("@/components/page-layout", () => ({
-  PageLayout: ({
-    children,
-    action,
-  }: {
-    children: ReactNode
-    action: ReactNode
-  }) => (
-    <main>
-      {action}
-      {children}
-    </main>
-  ),
-}))
 vi.mock("@/components/add-transaction-dialog", () => ({
   AddTransactionDialog: ({ open }: { open: boolean }) =>
     open ? <div role="dialog" aria-label="Add transaction" /> : null,

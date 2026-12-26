@@ -1,4 +1,4 @@
-import { cloneElement, type ReactElement, type ReactNode } from "react"
+import { cloneElement, type ReactElement } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest"
 import Home from "@/app/dashboard/page"
@@ -7,7 +7,6 @@ import type { SpendingSeriesResult } from "@/lib/spending"
 
 const actions = vi.hoisted(() => ({ spending: vi.fn() }))
 vi.mock("@/lib/spending", () => ({ getSpendingSeries: actions.spending }))
-vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
 vi.mock("@/components/dashboard/net-worth-section", () => ({ DashboardNetWorthSection: () => <div data-testid="net-worth">Net worth</div> }))
 vi.mock("@/components/dashboard/recent-transactions-section", () => ({ DashboardRecentTransactionsSection: () => <div>Recent activity</div> }))
 vi.mock("next/navigation", () => ({

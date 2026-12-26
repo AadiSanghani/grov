@@ -56,10 +56,9 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 const netWorth: NetWorthSeriesResult = {
-  rangeKey: "one_month",
   points: [
-    { date: "2026-11-01", label: "Nov 1", netWorth: 1000 },
-    { date: "2026-11-15", label: "Nov 15", netWorth: 1450.75 },
+    { label: "Nov 1", netWorth: 1000 },
+    { label: "Nov 15", netWorth: 1450.75 },
   ],
 }
 

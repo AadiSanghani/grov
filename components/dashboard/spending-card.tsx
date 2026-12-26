@@ -14,32 +14,10 @@ import {
 
 import { DashboardCard } from "@/components/dashboard-card"
 import { Button } from "@/components/ui/button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { RangeSelect } from "./range-select"
+import { SPENDING_RANGE_OPTIONS } from "./range-options"
+import { formatCurrency } from "./format-currency"
 import type { SpendingRangeKey, SpendingSeriesResult } from "@/lib/spending"
-
-const SPENDING_RANGE_OPTIONS: {
-  value: SpendingRangeKey
-  label: string
-}[] = [
-  {
-    value: "this_month_vs_last_month",
-    label: "vs. last month",
-  },
-  {
-    value: "this_month_vs_last_year",
-    label: "vs. same month last year",
-  },
-  {
-    value: "this_month_vs_last_3_months",
-    label: "vs. 3-month average",
-  },
-]
 
 interface SpendingCardProps {
   rangeKey: SpendingRangeKey
@@ -47,17 +25,8 @@ interface SpendingCardProps {
   loading?: boolean
 }
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
-
 export function SpendingCard({ rangeKey, data, loading: isLoading }: SpendingCardProps) {
-  const handleRangeChange = (value: SpendingRangeKey) => {
+  const handleRangeChange = (value: string) => {
     const url = new URL(window.location.href)
     url.searchParams.set("spendingRange", value)
     window.history.replaceState(null, "", url)
@@ -84,27 +53,14 @@ export function SpendingCard({ rangeKey, data, loading: isLoading }: SpendingCar
       className="min-w-0"
       aria-busy={isLoading}
       actions={
-        <Select
+        <RangeSelect
           value={rangeKey}
+          options={SPENDING_RANGE_OPTIONS}
+          label="Select spending time range"
+          width="w-[220px]"
           disabled={isLoading}
-          onValueChange={(value) =>
-            handleRangeChange(value as SpendingRangeKey)
-          }
-        >
-          <SelectTrigger
-            aria-label="Select spending time range"
-            className="h-9 w-[220px] px-3 text-sm"
-          >
-            <SelectValue placeholder="Select range" />
-          </SelectTrigger>
-          <SelectContent>
-            {SPENDING_RANGE_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onValueChange={handleRangeChange}
+        />
       }
     >
       <div className="mb-4 space-y-1" aria-live="polite">
