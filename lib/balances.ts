@@ -85,7 +85,7 @@ export async function ensureDailyBalance(
   const supabase = createServerSupabaseClient()
   
   // Check if record already exists
-  const { data: existing, error: selectError } = await supabase
+  const { data: existing } = await supabase
     .from('account_daily_balances')
     .select('*')
     .eq('account_id', accountId)
@@ -144,7 +144,6 @@ export async function recordTransactionBalance(
   amount: number,
   accountCategory: 'asset' | 'liability'
 ): Promise<void> {
-  const supabase = createServerSupabaseClient()
   const { userId } = await auth()
   
   if (!userId) {
