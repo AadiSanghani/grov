@@ -16,7 +16,7 @@ import { getTransactionsInRange } from "@/lib/transactions"
 import type { AccountMap } from "@/components/mermaid-sankey"
 import type { Transaction } from "@/lib/types"
 import { findCategoryByValue, getSpendingAmount } from "@/lib/utils"
-import { isReportIncome, reportCurrency, toReportAccountMap } from "@/lib/report-summary"
+import { groupReportCategories, reportCurrency, toReportAccountMap } from "@/lib/report-summary"
 
 const RECENT_LIMIT = 20
 const CATEGORY_COLORS = [
@@ -103,25 +103,8 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
   }, [startDate, endDate, kind, retry])
 
   const report = useMemo(() => {
-    const included = transactions.filter((transaction) => kind === "spending"
-      ? transaction.transaction_type === "outgoing"
-      : isReportIncome(transaction, accountsMap))
-    const grouped = new Map<string, { value: string; label: string; amount: number; count: number }>()
-    for (const transaction of included) {
-      const amount = kind === "spending" ? getSpendingAmount(transaction) : Number(transaction.amount) || 0
-      const current = grouped.get(transaction.category) ?? {
-        value: transaction.category,
-        label: findCategoryByValue(categories, transaction.category)?.label ?? transaction.category,
-        amount: 0,
-        count: 0,
-      }
-      current.amount += amount
-      current.count += 1
-      grouped.set(transaction.category, current)
-    }
-    const rows = [...grouped.values()]
-      .sort((left, right) => right.amount - left.amount)
-      .map((row, index) => ({ ...row, color: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }))
+    const { included, rows: categoryRows } = groupReportCategories(transactions, categories, accountsMap, kind)
+    const rows = categoryRows.map((row, index) => ({ ...row, color: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }))
     const total = rows.reduce((sum, row) => sum + row.amount, 0)
     const selected = selectedCategory ? included.filter((transaction) => transaction.category === selectedCategory) : included.slice(0, RECENT_LIMIT)
     return { rows, total, selected }

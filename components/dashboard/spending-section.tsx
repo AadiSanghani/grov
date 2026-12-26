@@ -6,6 +6,7 @@ import { format } from "date-fns"
 
 import { getSpendingSeries, type SpendingRangeKey, type SpendingSeriesResult } from "@/lib/spending"
 import { SpendingCard, SpendingChangesCard } from "@/components/dashboard/spending-card"
+import { readRangeKey, SPENDING_RANGE_OPTIONS } from "./range-options"
 import { DashboardReadError } from "./read-error"
 
 const EMPTY_DATA: SpendingSeriesResult = {
@@ -14,20 +15,8 @@ const EMPTY_DATA: SpendingSeriesResult = {
   current: { label: "", total: 0, points: [] },
 }
 
-function getRangeKey(raw: string | null): SpendingRangeKey {
-  if (
-    raw === "this_month_vs_last_month" ||
-    raw === "this_month_vs_last_year" ||
-    raw === "this_month_vs_last_3_months"
-  ) {
-    return raw
-  }
-
-  return "this_month_vs_last_month"
-}
-
 export function DashboardSpendingSection() {
-  const rangeKey = getRangeKey(useSearchParams().get("spendingRange"))
+  const rangeKey = readRangeKey(useSearchParams().get("spendingRange"), SPENDING_RANGE_OPTIONS)
   const [localDate, setLocalDate] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<{

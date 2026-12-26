@@ -6,7 +6,6 @@ import { getMerchants, createMerchant } from "@/lib/merchants"
 
 export interface DataContextValue {
   merchants: Merchant[]
-  loading: boolean
   addMerchant: (name: string) => Promise<Merchant>
 }
 
@@ -22,19 +21,13 @@ export function useDataContext() {
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [merchants, setMerchants] = useState<Merchant[]>([])
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function loadData() {
       try {
-        const [merchantsData] = await Promise.all([
-          getMerchants(),
-        ])
-        setMerchants(merchantsData || [])
+        setMerchants(await getMerchants())
       } catch (error) {
         console.error("Failed to load data context:", error)
-      } finally {
-        setLoading(false)
       }
     }
     loadData()
@@ -54,10 +47,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       merchants,
-      loading,
       addMerchant,
     }),
-    [merchants, loading, addMerchant]
+    [merchants, addMerchant]
   )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

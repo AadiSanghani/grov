@@ -15,13 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { AccountTimelinePicker, getAccountDateRange, getAccountTimeline } from './account-timeline';
 import { Archive, ChevronDown, ChevronRight, Pencil, Plus, type LucideIcon } from 'lucide-react';
 import { formatCurrency } from '@/lib/report-summary';
 import { accountIcons, CATEGORY_COLORS } from '@/lib/constants';
@@ -29,14 +23,7 @@ import { getAccounts, deleteAccount } from '@/lib/accounts';
 import { toast } from 'sonner';
 import { getNetWorthHistory } from '@/lib/balances';
 import { NetWorthDataPoint } from '@/lib/types';
-import { format, subMonths, startOfMonth, startOfYear } from 'date-fns';
-
-const TIMELINE_OPTIONS = [
-  { value: "month-to-date", label: "Month to Date" },
-  { value: "last-6-months", label: "Last 6 Months" },
-  { value: "year-to-date", label: "Year to Date" },
-  { value: "all-time", label: "All Time" },
-];
+import { format } from 'date-fns';
 
 interface Account {
   id: string;
@@ -48,10 +35,6 @@ interface Account {
   lastUpdated: string;
 }
 
-interface GroupedAccounts {
-  [key: string]: Account[];
-}
-
 interface AccountDisplayGroup {
   key: string
   label: string
@@ -60,29 +43,6 @@ interface AccountDisplayGroup {
 
 const ASSET_TYPES = ['Cash', 'Investments', 'Real Estate', 'Valuables', 'Other Assets'];
 const LIABILITY_TYPES = ['Credit Card', 'Mortgage', 'Loans', 'Vehicles','Other Liabilities' ];
-
-// Helper to get date range based on timeline selection
-function getDateRange(timeline: string): { startDate: string; endDate: string; granularity: 'daily' | 'monthly' } {
-  const today = new Date();
-  // Add 1 day to end date to account for UTC vs local timezone differences
-  // This ensures we capture records created in UTC that might appear as "tomorrow" locally
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const endDate = format(tomorrow, 'yyyy-MM-dd');
-  
-  switch (timeline) {
-    case 'month-to-date':
-      return { startDate: format(startOfMonth(today), 'yyyy-MM-dd'), endDate, granularity: 'daily' };
-    case 'last-6-months':
-      return { startDate: format(subMonths(today, 6), 'yyyy-MM-dd'), endDate, granularity: 'monthly' };
-    case 'year-to-date':
-      return { startDate: format(startOfYear(today), 'yyyy-MM-dd'), endDate, granularity: 'monthly' };
-    case 'all-time':
-      return { startDate: '2020-01-01', endDate, granularity: 'monthly' };
-    default:
-      return { startDate: format(startOfMonth(today), 'yyyy-MM-dd'), endDate, granularity: 'daily' };
-  }
-}
 
 const transformAccountsFromApi = (accountsData: Awaited<ReturnType<typeof getAccounts>>): Account[] =>
   (accountsData || []).map((account) => ({
@@ -94,6 +54,45 @@ const transformAccountsFromApi = (accountsData: Awaited<ReturnType<typeof getAcc
     icon: accountIcons[account.account_type] || accountIcons['Cash'],
     lastUpdated: 'Just now',
   }));
+
+function BalanceBreakdown({ label, types, total, balancesByType }: {
+  label: string;
+  types: string[];
+  total: number;
+  balancesByType: Map<string, number>;
+}) {
+  const rows = types.map(type => ({ type, amount: balancesByType.get(type) || 0 }))
+    .filter(({ amount }) => amount !== 0);
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <span className="font-semibold">{label}</span>
+        <span className="font-semibold">{formatCurrency(total)}</span>
+      </div>
+      <div className="h-2 w-full bg-muted rounded-full overflow-hidden flex mb-4">
+        {rows.map(({ type, amount }) => (
+          <div
+            key={type}
+            className="h-full"
+            style={{ width: `${total > 0 ? (amount / total) * 100 : 0}%`, backgroundColor: CATEGORY_COLORS[type] }}
+          />
+        ))}
+      </div>
+      <div className="space-y-2">
+        {rows.map(({ type, amount }) => (
+          <div key={type} className="flex items-center justify-between text-sm">
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[type] }} />
+              <span>{type}</span>
+            </div>
+            <span>{formatCurrency(amount)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function Accounts() {
   const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
@@ -107,10 +106,10 @@ export default function Accounts() {
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [accountsRetry, setAccountsRetry] = useState(0);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyRetry, setHistoryRetry] = useState(0);
-  const [loadedTimeline, setLoadedTimeline] = useState(netWorthTimeline);
+  const [loadedTimeline, setLoadedTimeline] = useState<string | null>(null);
+  const historyLoaded = loadedTimeline !== null;
 
   // Start accounts and chart reads independently; do not display an initial $0.
   useEffect(() => {
@@ -139,19 +138,17 @@ export default function Accounts() {
     }
   };
 
-  // Fetch net worth history when timeline changes
   useEffect(() => {
     let active = true;
     const fetchNetWorthHistory = async () => {
       setLoadingNetWorth(true);
       setHistoryError(null);
       try {
-        const { startDate, endDate, granularity } = getDateRange(netWorthTimeline);
+        const { startDate, endDate, granularity } = getAccountDateRange(netWorthTimeline);
         const data = await getNetWorthHistory(startDate, endDate, granularity);
         if (!active) return;
         setNetWorthData(data);
         setLoadedTimeline(netWorthTimeline);
-        setHistoryLoaded(true);
       } catch (error) {
         console.error('Failed to fetch net worth history:', error);
         if (active) setHistoryError('Unable to load net worth history. Please try again.');
@@ -163,7 +160,7 @@ export default function Accounts() {
     return () => { active = false; };
   }, [netWorthTimeline, historyRetry]);
 
-  const isMonthOnlyTimeline = ['last-6-months', 'year-to-date', 'all-time'].includes(loadedTimeline);
+  const isMonthOnlyTimeline = getAccountTimeline(loadedTimeline).granularity === 'monthly';
 
   const chartData = useMemo(() => {
     return netWorthData.map(point => {
@@ -187,16 +184,18 @@ export default function Accounts() {
     return [min - padding, max + padding];
   }, [chartData]);
 
-  // Calculate current net worth from accounts
-  const currentNetWorth = useMemo(() => {
-    const totalAssets = accounts
-      .filter(a => ASSET_TYPES.includes(a.type))
-      .reduce((sum, a) => sum + a.balance, 0);
-    const totalLiabilities = accounts
-      .filter(a => LIABILITY_TYPES.includes(a.type))
-      .reduce((sum, a) => sum + a.balance, 0);
-    return totalAssets - totalLiabilities;
+  const { totalAssets, totalLiabilities, balancesByType } = useMemo(() => {
+    let totalAssets = 0;
+    let totalLiabilities = 0;
+    const balancesByType = new Map<string, number>();
+    for (const { type, balance } of accounts) {
+      if (ASSET_TYPES.includes(type)) totalAssets += balance;
+      else if (LIABILITY_TYPES.includes(type)) totalLiabilities += balance;
+      balancesByType.set(type, (balancesByType.get(type) ?? 0) + balance);
+    }
+    return { totalAssets, totalLiabilities, balancesByType };
   }, [accounts]);
+  const currentNetWorth = totalAssets - totalLiabilities;
 
   const toggleGroup = (groupName: string) => {
     const newCollapsed = new Set(collapsedGroups);
@@ -207,14 +206,6 @@ export default function Accounts() {
     }
     setCollapsedGroups(newCollapsed);
   };
-
-  const groupedAccounts: GroupedAccounts = accounts.reduce((acc, account) => {
-    if (!acc[account.type]) {
-      acc[account.type] = [];
-    }
-    acc[account.type].push(account);
-    return acc;
-  }, {} as GroupedAccounts);
 
   const displayGroups = useMemo<AccountDisplayGroup[]>(() => {
     const byBalanceDesc = (a: Account, b: Account) => b.balance - a.balance
@@ -240,9 +231,6 @@ export default function Accounts() {
     return groups.filter((group) => group.accounts.length > 0)
   }, [accounts])
 
-  const totalLiabilities = accounts
-    .filter(a => LIABILITY_TYPES.includes(a.type))
-    .reduce((sum, a) => sum + a.balance, 0);
 
   const netWorthChartColor = currentNetWorth < 0 ? 'var(--destructive)' : 'var(--chart-1)';
 
@@ -267,7 +255,6 @@ export default function Accounts() {
         </Button>
       }
     >
-    {/* Net Worth Chart */}
     <Card className="w-full">
         <CardHeader>
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -277,18 +264,7 @@ export default function Accounts() {
                       {formatCurrency(currentNetWorth)}
                     </CardDescription>
                 </div>
-                <Select value={netWorthTimeline} onValueChange={setNetWorthTimeline}>
-                  <SelectTrigger className="w-full sm:w-[180px]" aria-label="Select timeline range">
-                    <SelectValue placeholder="Select timeline" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIMELINE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <AccountTimelinePicker value={netWorthTimeline} onValueChange={setNetWorthTimeline} />
             </div>
         </CardHeader>
         <CardContent aria-busy={loadingNetWorth}>
@@ -357,14 +333,12 @@ export default function Accounts() {
         </CardContent>
     </Card>
 
-        {/* Add Account Dialog */}
         <AddAccountDialog 
           open={isAddAccountOpen} 
           onOpenChange={setIsAddAccountOpen}
           setAccounts={setAccounts}
         />
 
-        {/* Edit Account Dialog */}
         <EditAccountDialog
           open={!!editingAccount}
           onOpenChange={(open) => !open && setEditingAccount(null)}
@@ -372,7 +346,6 @@ export default function Accounts() {
           setAccounts={setAccounts}
         />
 
-        {/* Archive Account Confirmation Modal */}
         <Dialog open={!!accountToDelete} onOpenChange={(open) => !open && setAccountToDelete(null)}>
           <DialogContent showCloseButton={true}>
             <DialogHeader>
@@ -397,7 +370,6 @@ export default function Accounts() {
         </Dialog>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Accounts Grouped List - Takes 2 columns */}
             <div className="lg:col-span-2 space-y-4">
                 {displayGroups.length > 0 ? (
                     displayGroups.map((group) => {
@@ -470,95 +442,17 @@ export default function Accounts() {
                 )}
             </div>
 
-            {/* Summary Card */}
             <div className="lg:col-span-1">
                 <Card className="w-full">
                     <CardHeader>
                         <CardTitle>Summary</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-6">
-                        {/* Assets Section */}
-                        <div>
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="font-semibold">Assets</span>
-                                <span className="font-semibold">{formatCurrency(accounts.filter(a => ASSET_TYPES.includes(a.type)).reduce((sum, a) => sum + a.balance, 0))}</span>
-                            </div>
-                            <div className="h-2 w-full bg-muted rounded-full overflow-hidden flex mb-4">
-                                {ASSET_TYPES.map((type) => {
-                                    const amount = groupedAccounts[type]?.reduce((sum, acc) => sum + acc.balance, 0) || 0;
-                                    const total = accounts.filter(a => ASSET_TYPES.includes(a.type)).reduce((sum, a) => sum + a.balance, 0);
-                                    const percent = total > 0 ? (amount / total) * 100 : 0;
-                                    if (amount === 0) return null;
-                                    
-                                    return (
-                                        <div 
-                                            key={type}
-                                            style={{ width: `${percent}%`, backgroundColor: CATEGORY_COLORS[type] }}
-                                            className="h-full"
-                                        />
-                                    );
-                                })}
-                            </div>
-                            <div className="space-y-2">
-                                {ASSET_TYPES.map((type) => {
-                                    const amount = groupedAccounts[type]?.reduce((sum, acc) => sum + acc.balance, 0) || 0;
-                                    if (amount === 0) return null;
-                                    
-                                    return (
-                                        <div key={type} className="flex items-center justify-between text-sm">
-                                            <div className="flex items-center gap-2">
-                                                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[type] }} />
-                                                <span>{type}</span>
-                                            </div>
-                                            <span>{formatCurrency(amount)}</span>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
+                        <BalanceBreakdown label="Assets" types={ASSET_TYPES} total={totalAssets} balancesByType={balancesByType} />
                         {totalLiabilities > 0 && (
                             <>
                                 <div className="h-px bg-border" />
-
-                                {/* Liabilities Section */}
-                                <div>
-                                    <div className="flex items-center justify-between mb-2">
-                                        <span className="font-semibold">Liabilities</span>
-                                        <span className="font-semibold">{formatCurrency(totalLiabilities)}</span>
-                                    </div>
-                                    <div className="h-2 w-full bg-muted rounded-full overflow-hidden flex mb-4">
-                                        {LIABILITY_TYPES.map((type) => {
-                                            const amount = groupedAccounts[type]?.reduce((sum, acc) => sum + acc.balance, 0) || 0;
-                                            const percent = totalLiabilities > 0 ? (amount / totalLiabilities) * 100 : 0;
-                                            if (amount === 0) return null;
-                                            
-                                            return (
-                                                <div 
-                                                    key={type}
-                                                    style={{ width: `${percent}%`, backgroundColor: CATEGORY_COLORS[type] }}
-                                                    className="h-full"
-                                                />
-                                            );
-                                        })}
-                                    </div>
-                                    <div className="space-y-2">
-                                        {LIABILITY_TYPES.map((type) => {
-                                            const amount = groupedAccounts[type]?.reduce((sum, acc) => sum + acc.balance, 0) || 0;
-                                            if (amount === 0) return null;
-                                            
-                                            return (
-                                                <div key={type} className="flex items-center justify-between text-sm">
-                                                    <div className="flex items-center gap-2">
-                                                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: CATEGORY_COLORS[type] }} />
-                                                        <span>{type}</span>
-                                                    </div>
-                                                    <span>{formatCurrency(amount)}</span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
+                                <BalanceBreakdown label="Liabilities" types={LIABILITY_TYPES} total={totalLiabilities} balancesByType={balancesByType} />
                             </>
                         )}
                     </CardContent>

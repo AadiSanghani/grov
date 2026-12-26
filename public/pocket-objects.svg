@@ -85,141 +85,51 @@
 <circle cy="6" r="46" fill="#926015"/>
 <circle cy="3" r="46" fill="#c28b20"/>
 <circle r="46" fill="url(#bronze)" stroke="#ffed96" stroke-width="2"/>
-<g transform="rotate(0)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(8)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(16)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(24)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(32)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(40)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(48)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(56)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(64)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(72)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(80)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(88)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(96)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(104)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(112)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(120)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(128)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(136)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(144)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(152)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(160)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(168)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(176)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(184)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(192)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(200)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(208)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(216)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(224)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(232)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(240)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(248)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(256)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(264)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(272)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(280)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(288)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(296)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(304)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(312)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(320)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(328)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(336)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(344)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
-<g transform="rotate(352)">
-<path d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
-</g>
+<path transform="rotate(0)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(8)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(16)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(24)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(32)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(40)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(48)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(56)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(64)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(72)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(80)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(88)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(96)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(104)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(112)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(120)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(128)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(136)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(144)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(152)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(160)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(168)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(176)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(184)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(192)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(200)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(208)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(216)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(224)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(232)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(240)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(248)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(256)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(264)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(272)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(280)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(288)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(296)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(304)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(312)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(320)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(328)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(336)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(344)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
+<path transform="rotate(352)" d="M0 -41v4" fill="none" stroke="#ac7419" stroke-width="1.6"/>
 <circle r="32" fill="none" stroke="#b78925" stroke-width="2"/>
 <text x="0" y="15" font-size="58" fill="#af761b" font-family="Georgia,serif" text-anchor="middle">g</text>
 <text x="-1" y="13" font-size="58" fill="#ffe69a" font-family="Georgia,serif" text-anchor="middle">g</text>
@@ -276,7 +186,6 @@
 <text x="47" y="103" font-size="14" fill="#fff3d8" >Montréal</text>
 </g>
 <g id="stack-green" font-family="Arial,sans-serif">
-<g transform="translate(0 0)">
 <ellipse cy="0" rx="46" ry="22" fill="#35704d"/>
 <path d="M-46 0v-8h92v8" fill="#35704d"/>
 <ellipse cy="-8" rx="46" ry="22" fill="url(#green)" stroke="#fff6c5" stroke-opacity=".5"/>
@@ -299,9 +208,7 @@
 <path d="M-46 -78v-8h92v8" fill="#35704d"/>
 <ellipse cy="-86" rx="46" ry="22" fill="url(#green)" stroke="#fff6c5" stroke-opacity=".5"/>
 </g>
-</g>
 <g id="stack-blue" font-family="Arial,sans-serif">
-<g transform="translate(0 0)">
 <ellipse cy="0" rx="46" ry="22" fill="#323b8e"/>
 <path d="M-46 0v-8h92v8" fill="#323b8e"/>
 <ellipse cy="-8" rx="46" ry="22" fill="url(#indigo)" stroke="#fff6c5" stroke-opacity=".5"/>
@@ -315,9 +222,7 @@
 <path d="M-46 -39v-8h92v8" fill="#323b8e"/>
 <ellipse cy="-47" rx="46" ry="22" fill="url(#indigo)" stroke="#fff6c5" stroke-opacity=".5"/>
 </g>
-</g>
 <g id="stack-gold" font-family="Arial,sans-serif">
-<g transform="translate(0 0)">
 <ellipse cy="0" rx="46" ry="22" fill="#ad7920"/>
 <path d="M-46 0v-8h92v8" fill="#ad7920"/>
 <ellipse cy="-8" rx="46" ry="22" fill="url(#bronze)" stroke="#fff6c5" stroke-opacity=".5"/>
@@ -327,6 +232,5 @@
 <ellipse cy="-26" rx="46" ry="22" fill="#ad7920"/>
 <path d="M-46 -26v-8h92v8" fill="#ad7920"/>
 <ellipse cy="-34" rx="46" ry="22" fill="url(#bronze)" stroke="#fff6c5" stroke-opacity=".5"/>
-</g>
 </g>
 </svg>

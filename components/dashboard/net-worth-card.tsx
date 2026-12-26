@@ -15,39 +15,18 @@ import {
 
 import { DashboardCard } from "@/components/dashboard-card"
 import { Button } from "@/components/ui/button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { RangeSelect } from "./range-select"
+import { NET_WORTH_OPTIONS } from "./range-options"
+import { formatCurrency } from "./format-currency"
 import type {
   NetWorthRangeKey,
   NetWorthSeriesResult,
 } from "@/components/dashboard/net-worth-section"
 
-const NET_WORTH_OPTIONS: { value: NetWorthRangeKey; label: string }[] = [
-  { value: "one_month", label: "1 Month" },
-  { value: "three_months", label: "3 Months" },
-  { value: "six_months", label: "6 Months" },
-  { value: "ytd", label: "YTD" },
-  { value: "all_time", label: "All Time" },
-]
-
 interface NetWorthCardProps {
   rangeKey: NetWorthRangeKey
   data: NetWorthSeriesResult
   loading?: boolean
-}
-
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount)
 }
 
 export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
@@ -56,7 +35,7 @@ export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
   const searchParams = useSearchParams()
   const [isPending, startTransition] = useTransition()
 
-  const handleRangeChange = (value: NetWorthRangeKey) => {
+  const handleRangeChange = (value: string) => {
     const params = new URLSearchParams(searchParams?.toString() ?? "")
     params.set("netWorthRange", value)
 
@@ -65,18 +44,11 @@ export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
     })
   }
 
-  const chartData = useMemo(
-    () =>
-      data.points.map((point) => ({
-        name: point.label,
-        value: point.netWorth,
-      })),
-    [data.points],
-  )
+  const chartData = data.points
   const yDomain = useMemo<[number, number]>(() => {
     if (chartData.length === 0) return [0, 0]
 
-    const values = chartData.map((point) => point.value)
+    const values = chartData.map((point) => point.netWorth)
     const min = Math.min(...values)
     const max = Math.max(...values)
     const span = max - min
@@ -90,7 +62,7 @@ export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
   const firstPoint = data.points[0]
   const change = latestPoint && firstPoint ? latestPoint.netWorth - firstPoint.netWorth : 0
   const chartColor =
-    chartData.length > 0 && chartData[chartData.length - 1].value < 0
+    chartData.length > 0 && chartData[chartData.length - 1].netWorth < 0
       ? "var(--destructive)"
       : "var(--chart-1)"
 
@@ -100,25 +72,14 @@ export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
       className="min-w-0"
       aria-busy={isLoading}
       actions={
-        <Select
+        <RangeSelect
           value={rangeKey}
+          options={NET_WORTH_OPTIONS}
+          label="Select net worth range"
+          width="w-36"
           disabled={isLoading}
-          onValueChange={(value) => handleRangeChange(value as NetWorthRangeKey)}
-        >
-          <SelectTrigger
-            aria-label="Select net worth range"
-            className="h-9 w-36 px-3 text-sm"
-          >
-            <SelectValue placeholder="Select range" />
-          </SelectTrigger>
-          <SelectContent>
-            {NET_WORTH_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onValueChange={handleRangeChange}
+        />
       }
     >
       <div className="mb-6 space-y-2" aria-live="polite">
@@ -156,7 +117,7 @@ export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
               margin={{ top: 8, right: 16, left: 0, bottom: 4 }}
             >
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="name" axisLine={false} tickLine={false} minTickGap={32} tickMargin={12} tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
+              <XAxis dataKey="label" axisLine={false} tickLine={false} minTickGap={32} tickMargin={12} tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} />
               <YAxis
                 domain={yDomain}
                 tickFormatter={(value) =>
@@ -179,7 +140,7 @@ export function NetWorthCard({ rangeKey, data, loading }: NetWorthCardProps) {
               />
               <Area
                 type="monotone"
-                dataKey="value"
+                dataKey="netWorth"
                 name="Net Worth"
                 stroke={chartColor}
                 fill={chartColor}

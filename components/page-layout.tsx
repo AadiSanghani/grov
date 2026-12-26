@@ -4,12 +4,10 @@ import { cn } from "@/lib/utils"
 interface PageLayoutProps {
   /** Page title (rendered as h1 with consistent typography) */
   title?: string
-  /** Optional subtext under the title */
   description?: string
   /** Optional primary action, aligned right on sm+ */
   action?: ReactNode
   children: ReactNode
-  /** Optional extra class for the inner content wrapper */
   contentClassName?: string
 }
 

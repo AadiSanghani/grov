@@ -47,9 +47,8 @@ import { findCategoryByValue, getSpendingAmount, isReimbursementTransaction } fr
 type TripTravelCandidate = Awaited<ReturnType<typeof getTravelTransactionsForTrip>>[number]
 
 export default function TripDetailPage() {
-  const params = useParams<{ id: string }>()
+  const { id: tripId } = useParams<{ id: string }>()
   const router = useRouter()
-  const tripId = params?.id
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -67,7 +66,6 @@ export default function TripDetailPage() {
   const [accounts, setAccounts] = useState<Account[]>([])
 
   const loadData = useCallback(async () => {
-    if (!tripId) return
     const request = ++requestId.current
     setLoading(true)
     setLoadError(null)
@@ -117,7 +115,6 @@ export default function TripDetailPage() {
   }, [associationSearch, travelCandidates])
 
   const loadTravelCandidates = useCallback(async () => {
-    if (!tripId) return
     try {
       const rows = await getTravelTransactionsForTrip(tripId)
       setTravelCandidates(rows)
@@ -133,14 +130,6 @@ export default function TripDetailPage() {
       setSelectedAssociationIds([])
     }
   }, [tripId])
-
-  if (!tripId) {
-    return (
-      <PageLayout title="Trip" description="Unable to load trip.">
-        <p className="text-sm text-muted-foreground">Missing trip id.</p>
-      </PageLayout>
-    )
-  }
 
   if (loading && detail?.trip.id !== tripId) {
     return (

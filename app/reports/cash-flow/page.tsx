@@ -127,9 +127,6 @@ export default function CashFlowPage() {
         </CardHeader>
         <CardContent className="min-h-[70vh] w-full overflow-x-auto p-4">
           <MermaidSankey
-            transactions={transactions}
-            accountsMap={accountsMap}
-            deductionsMap={deductionsMap}
             buildResult={sankeyData}
             className="h-full min-h-[65vh] w-full"
           />

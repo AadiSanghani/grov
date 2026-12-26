@@ -2,26 +2,20 @@ import { Suspense } from "react"
 import { DashboardReadError } from "./read-error"
 import { format, startOfYear, subMonths } from "date-fns"
 
+import { NET_WORTH_OPTIONS, readRangeKey, type NetWorthRangeKey } from "./range-options"
 import { NetWorthCard } from "@/components/dashboard/net-worth-card"
 import { getNetWorthHistory } from "@/lib/balances"
 
 type ResolvedSearchParams = Record<string, string | string[] | undefined>
 
-export type NetWorthRangeKey =
-  | "one_month"
-  | "three_months"
-  | "six_months"
-  | "ytd"
-  | "all_time"
+export type { NetWorthRangeKey } from "./range-options"
 
 export interface NetWorthPoint {
-  date: string
   label: string
   netWorth: number
 }
 
 export interface NetWorthSeriesResult {
-  rangeKey: NetWorthRangeKey
   points: NetWorthPoint[]
 }
 
@@ -60,45 +54,13 @@ function getDateRange(
       }
     case "all_time":
       return { startDate: "2020-01-01", endDate, granularity: "monthly" }
-    default:
-      return {
-        startDate: format(subMonths(today, 1), "yyyy-MM-dd"),
-        endDate,
-        granularity: "daily",
-      }
   }
-}
-
-function getRangeKeyFromSearchParams(
-  searchParams?: ResolvedSearchParams,
-): NetWorthRangeKey {
-  const raw =
-    typeof searchParams?.netWorthRange === "string"
-      ? searchParams.netWorthRange
-      : Array.isArray(searchParams?.netWorthRange)
-        ? searchParams.netWorthRange[0]
-        : undefined
-
-  if (
-    raw === "one_month" ||
-    raw === "three_months" ||
-    raw === "six_months" ||
-    raw === "ytd" ||
-    raw === "all_time"
-  ) {
-    return raw
-  }
-
-  return "one_month"
 }
 
 async function NetWorthSectionInner({
   searchParams,
 }: DashboardNetWorthSectionProps) {
-  const resolvedSearchParams = searchParams
-    ? await searchParams
-    : undefined
-  const rangeKey = getRangeKeyFromSearchParams(resolvedSearchParams)
+  const rangeKey = readRangeKey(searchParams?.netWorthRange, NET_WORTH_OPTIONS)
   const { startDate, endDate, granularity } = getDateRange(rangeKey)
 
   const rows = await getNetWorthHistory(startDate, endDate, granularity).catch((error) => {
@@ -110,18 +72,17 @@ async function NetWorthSectionInner({
   const points: NetWorthPoint[] = rows.map((row) => {
     const dateString = row.date.length === 7 ? `${row.date}-01` : row.date
     return {
-      date: row.date,
       label: granularity === "monthly"
         ? format(new Date(dateString), "MMM yyyy")
         : format(new Date(dateString), "MMM d"),
       netWorth: row.net_worth,
     }
   })
-  return <NetWorthCard rangeKey={rangeKey} data={{ rangeKey, points }} />
+  return <NetWorthCard rangeKey={rangeKey} data={{ points }} />
 }
 
 interface DashboardNetWorthSectionProps {
-  searchParams?: ResolvedSearchParams | Promise<ResolvedSearchParams>
+  searchParams?: ResolvedSearchParams
 }
 
 export function DashboardNetWorthSection(
@@ -133,10 +94,7 @@ export function DashboardNetWorthSection(
         <NetWorthCard
           rangeKey="one_month"
           loading
-          data={{
-            rangeKey: "one_month",
-            points: [],
-          }}
+          data={{ points: [] }}
         />
       }
     >
