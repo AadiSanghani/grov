@@ -1,3 +1,5 @@
+import { categoryNameToValue } from "./utils"
+
 const REQUIRED_COLUMNS = ["Date", "Description", "Category", "Cost", "Currency"]
 const MONEY_TOLERANCE = 0.005
 
@@ -23,7 +25,6 @@ export interface SplitwiseParsedRow {
 export interface SplitwiseParseResult {
   format: "Splitwise" | "Tricount"
   previouslyImported: number
-  headers: string[]
   participants: string[]
   rows: SplitwiseParsedRow[]
   currencies: string[]
@@ -32,11 +33,8 @@ export interface SplitwiseParseResult {
     rowCount: number
     expenseCount: number
     paymentCount: number
-    ignoredCount: number
-    totalCost: number
     totalSelfShare: number
     totalSelfNet: number
-    settled: boolean
   }
 }
 
@@ -99,19 +97,14 @@ function inferPayerNames(
     .map(([name]) => name)
 
   if (payers.length > 0) return payers
-  return participantAmounts[selfParticipant] !== undefined ? [selfParticipant] : []
+  return [selfParticipant]
 }
 
 function inferDefaultCategory(splitwiseCategory: string): string {
   const value = splitwiseCategory.trim().toLowerCase()
-  if (["plane", "hotel", "car", "gas/fuel", "parking"].includes(value)) return "travel"
   if (["dining out", "groceries"].includes(value)) return "restaurants"
   if (value.includes("phone") || value.includes("internet")) return "telecom"
   return "travel"
-}
-
-function categoryNameToValue(name: string): string {
-  return name.toLowerCase().replace(/\s+/g, '-')
 }
 
 function tricountAmount(value: string, field: string, row: number): number {
@@ -232,11 +225,10 @@ export function parseTripCsv(
   })
   const expenseRows = rows.filter((row) => row.entryKind === "expense")
   const paymentRows = rows.filter((row) => row.entryKind === "payment")
-  const ignoredRows = rows.filter((row) => row.postingStatus === "ignored")
   const totalSelfNet = roundMoney(rows.reduce((sum, row) => sum + row.selfNet, 0))
 
   return {
-    format, previouslyImported, headers,
+    format, previouslyImported,
     participants,
     rows,
     currencies: Array.from(currencySet),
@@ -245,11 +237,8 @@ export function parseTripCsv(
       rowCount: rows.length,
       expenseCount: expenseRows.length,
       paymentCount: paymentRows.length,
-      ignoredCount: ignoredRows.length,
-      totalCost: roundMoney(expenseRows.reduce((sum, row) => sum + row.cost, 0)),
       totalSelfShare: roundMoney(expenseRows.reduce((sum, row) => sum + row.selfShare, 0)),
       totalSelfNet,
-      settled: Math.abs(totalSelfNet) < MONEY_TOLERANCE,
     },
   }
 }
@@ -267,5 +256,3 @@ function parseSplitwiseRow(raw: Record<string, string>, participants: string[], 
     selfShare, paidBySelf, participantAmounts, payerNames: inferPayerNames(participantAmounts, self),
   }
 }
-
-export const parseSplitwiseCsv = parseTripCsv

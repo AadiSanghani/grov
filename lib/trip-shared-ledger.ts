@@ -2,6 +2,7 @@
 
 import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
+import { ensureTripOwnership, toNumericTripId } from './trip-access'
 import {
   type TripImportBatch,
   type TripImportDraftTransaction,
@@ -40,32 +41,11 @@ interface TripSharedEntryRow {
   updated_at?: string | null
 }
 
-interface TripImportBatchRow {
-  id: number
-  user_id: string
-  trip_id: number
-  file_name: string
-  self_participant: string
-  currency: string | null
-  status: 'imported' | 'settled' | 'needs_review'
-  row_count: number
-  expense_count: number
-  payment_count: number
-  ignored_count: number
-  total_cost: number
-  total_self_share: number
-  total_self_net: number
-  created_at?: string | null
-  updated_at?: string | null
-}
-
 export interface ImportTripCsvInput {
   tripId: string
   fileName: string
   csvText: string
   selfParticipant: string
-  expenseAccountId: string
-  paymentAccountId: string
   categoryMap: Record<string, string>
   draftTransactions: TripImportDraftTransaction[]
 }
@@ -81,14 +61,6 @@ export interface CreateManualSharedExpenseInput {
   grovCategory: string
   accountId?: string | null
   notes?: string
-}
-
-function toNumericTripId(tripId: string | number): number {
-  const numeric = typeof tripId === 'number' ? tripId : Number(tripId)
-  if (!Number.isInteger(numeric) || numeric <= 0) {
-    throw new Error('Invalid trip id')
-  }
-  return numeric
 }
 
 function asStringArray(value: unknown): string[] {
@@ -133,71 +105,11 @@ function mapEntry(row: TripSharedEntryRow): TripSharedEntry {
   }
 }
 
-function mapBatch(row: TripImportBatchRow): TripImportBatch {
-  return {
-    id: String(row.id),
-    user_id: row.user_id,
-    trip_id: String(row.trip_id),
-    file_name: row.file_name,
-    self_participant: row.self_participant,
-    currency: row.currency,
-    status: row.status,
-    row_count: row.row_count,
-    expense_count: row.expense_count,
-    payment_count: row.payment_count,
-    ignored_count: row.ignored_count,
-    total_cost: Number(row.total_cost) || 0,
-    total_self_share: Number(row.total_self_share) || 0,
-    total_self_net: Number(row.total_self_net) || 0,
-    created_at: row.created_at ? new Date(row.created_at) : undefined,
-    updated_at: row.updated_at ? new Date(row.updated_at) : undefined,
-  }
-}
-
 function isMissingSharedLedgerTableError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const code = 'code' in error ? String((error as { code?: unknown }).code) : ''
   const message = 'message' in error ? String((error as { message?: unknown }).message) : ''
   return code === 'PGRST205' || message.includes('trip_shared_entries') || message.includes('trip_import_batches')
-}
-
-function emptySharedLedger(): {
-  entries: TripSharedEntry[]
-  batches: TripImportBatch[]
-  summary: TripSharedLedgerSummary
-} {
-  return {
-    entries: [],
-    batches: [],
-    summary: {
-      importedRows: 0,
-      expenseRows: 0,
-      paymentRows: 0,
-      ignoredRows: 0,
-      myTripSpend: 0,
-      paidByMe: 0,
-      paidByOthersForMe: 0,
-      reimbursements: 0,
-      netBalance: 0,
-      settled: false,
-      currency: null,
-    },
-  }
-}
-
-async function ensureTripOwnership(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string,
-  tripId: number
-) {
-  const { data, error } = await supabase
-    .from('trips')
-    .select('id')
-    .eq('id', tripId)
-    .eq('user_id', userId)
-    .single()
-
-  if (error || !data) throw new Error('Trip not found')
 }
 
 async function linkTripTransaction(
@@ -330,7 +242,7 @@ export async function getTripSharedLedger(tripIdInput: string | number): Promise
       .order('created_at', { ascending: false }),
     supabase
       .from('trip_import_batches')
-      .select('*')
+      .select('id, file_name, self_participant, currency, status, row_count')
       .eq('user_id', userId)
       .eq('trip_id', tripId)
       .order('created_at', { ascending: false }),
@@ -341,13 +253,17 @@ export async function getTripSharedLedger(tripIdInput: string | number): Promise
       isMissingSharedLedgerTableError(entriesResult.error) ||
       isMissingSharedLedgerTableError(batchesResult.error)
     ) {
-      return emptySharedLedger()
+      return summarizeSharedLedger([], [])
     }
     throw entriesResult.error ?? batchesResult.error
   }
 
   const entries = ((entriesResult.data ?? []) as TripSharedEntryRow[]).map(mapEntry)
-  const batches = ((batchesResult.data ?? []) as TripImportBatchRow[]).map(mapBatch)
+  const batches = (batchesResult.data ?? []).map(row => ({ ...row, id: String(row.id) }))
+  return summarizeSharedLedger(entries, batches)
+}
+
+function summarizeSharedLedger(entries: TripSharedEntry[], batches: TripImportBatch[]) {
   const expenseEntries = entries.filter((entry) => entry.entry_kind === 'expense')
   const paymentEntries = entries.filter((entry) => entry.entry_kind === 'payment')
   const importedRows = entries.filter((entry) => entry.source === 'import').length

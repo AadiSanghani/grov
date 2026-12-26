@@ -68,6 +68,22 @@ function accountOptions(accounts: Account[]) {
   return accounts.filter((account) => account.id != null)
 }
 
+function AccountOptions({ accounts }: { accounts: Account[] }) {
+  return accountOptions(accounts).map((account) => (
+    <option key={account.id} value={account.id?.toString()}>
+      {account.account_name}
+    </option>
+  ))
+}
+
+function CategoryOptions({ categories }: { categories: Category[] }) {
+  return categories.map((category) => (
+    <option key={category.id ?? category.name} value={categoryNameToValue(category.name)}>
+      {category.name}
+    </option>
+  ))
+}
+
 function defaultCategoryFor(splitwiseCategory: string, categories: Category[]) {
   const normalized = categoryNameToValue(splitwiseCategory)
   const exact = categories.find((category) => categoryNameToValue(category.name) === normalized)
@@ -656,11 +672,7 @@ function ImportTripCsvDialog({
                     disabled={submitting}
                     onChange={(event) => handleExpenseAccountChange(event.target.value)}
                   >
-                    {accountOptions(accounts).map((account) => (
-                      <option key={account.id} value={account.id?.toString()}>
-                        {account.account_name}
-                      </option>
-                    ))}
+                    <AccountOptions accounts={accounts} />
                   </select>
                 </div>
                 <div className="space-y-2">
@@ -671,11 +683,7 @@ function ImportTripCsvDialog({
                     disabled={submitting}
                     onChange={(event) => handlePaymentAccountChange(event.target.value)}
                   >
-                    {accountOptions(accounts).map((account) => (
-                      <option key={account.id} value={account.id?.toString()}>
-                        {account.account_name}
-                      </option>
-                    ))}
+                    <AccountOptions accounts={accounts} />
                   </select>
                 </div>
               </div>
@@ -708,14 +716,7 @@ function ImportTripCsvDialog({
                           handleCategoryMapChange(splitwiseCategory, event.target.value)
                         }
                       >
-                        {categories.map((category) => {
-                          const value = categoryNameToValue(category.name)
-                          return (
-                            <option key={category.id ?? category.name} value={value}>
-                              {category.name}
-                            </option>
-                          )
-                        })}
+                        <CategoryOptions categories={categories} />
                       </select>
                     </div>
                   ))}
@@ -764,7 +765,6 @@ function ImportTripCsvDialog({
                 <Button
                   disabled={!canSubmit || submitting}
                   onClick={async () => {
-                    if (!preview) return
                     setSubmitting(true)
                     try {
                       const posted = await importTripCsv({
@@ -772,13 +772,10 @@ function ImportTripCsvDialog({
                         fileName: fileName || "Trip export.csv",
                         csvText,
                         selfParticipant,
-                        expenseAccountId,
-                        paymentAccountId,
                         categoryMap,
                         draftTransactions: drafts,
                       })
                       toast.success(`Posted ${posted} trip transactions`)
-                      setSubmitting(false)
                       resetImportState()
                       onOpenChange(false)
                       await onImported()
@@ -900,11 +897,7 @@ function DraftReview({
                     }}
                   >
                     <option value="">Set category</option>
-                    {categories.map((category) => (
-                      <option key={category.id ?? category.name} value={categoryNameToValue(category.name)}>
-                        {category.name}
-                      </option>
-                    ))}
+                    <CategoryOptions categories={categories} />
                   </select>
                 ) : null}
                 {kind !== "friend_paid" ? (
@@ -919,11 +912,7 @@ function DraftReview({
                     }}
                   >
                     <option value="">Set account</option>
-                    {accountOptions(accounts).map((account) => (
-                      <option key={account.id} value={account.id?.toString()}>
-                        {account.account_name}
-                      </option>
-                    ))}
+                    <AccountOptions accounts={accounts} />
                   </select>
                 ) : null}
                 <Button
@@ -963,7 +952,6 @@ function DraftReview({
                           accounts={accounts}
                           categories={categories}
                           onUpdateDraft={onUpdateDraft}
-                          compact={false}
                           disabled={disabled}
                         />
                       ))}
@@ -991,6 +979,22 @@ function DraftReview({
   )
 }
 
+function RemoveDraftButton({ disabled, onRemove }: { disabled: boolean; onRemove: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="text-muted-foreground hover:text-destructive"
+      disabled={disabled}
+      onClick={onRemove}
+      aria-label="Remove draft transaction"
+    >
+      <Trash2 className="h-4 w-4" />
+    </Button>
+  )
+}
+
 function DraftReviewRow({
   draft,
   accounts,
@@ -1002,7 +1006,6 @@ function DraftReviewRow({
   accounts: Account[]
   categories: Category[]
   onUpdateDraft: (rowIndex: number, patch: Partial<TripImportDraftTransaction>) => void
-  compact: boolean
   disabled?: boolean
 }) {
   const issue = draftIssue(draft)
@@ -1031,11 +1034,7 @@ function DraftReviewRow({
           disabled={disabled}
           onChange={(event) => onUpdateDraft(draft.rowIndex, { category: event.target.value })}
         >
-          {categories.map((category) => (
-            <option key={category.id ?? category.name} value={categoryNameToValue(category.name)}>
-              {category.name}
-            </option>
-          ))}
+          <CategoryOptions categories={categories} />
         </select>
       </td>
       <td className="px-3 py-2 align-top">
@@ -1049,11 +1048,7 @@ function DraftReviewRow({
             onChange={(event) => onUpdateDraft(draft.rowIndex, { accountId: event.target.value })}
           >
             <option value="">Select account</option>
-            {accountOptions(accounts).map((account) => (
-              <option key={account.id} value={account.id?.toString()}>
-                {account.account_name}
-              </option>
-            ))}
+            <AccountOptions accounts={accounts} />
           </select>
         )}
         {issue ? <p className="mt-1 text-xs text-destructive">{issue}</p> : null}
@@ -1093,17 +1088,10 @@ function DraftReviewRow({
         />
       </td>
       <td className="px-3 py-2 text-right align-top">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-destructive"
+        <RemoveDraftButton
           disabled={disabled}
-          onClick={() => onUpdateDraft(draft.rowIndex, { include: false })}
-          aria-label="Remove draft transaction"
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
+          onRemove={() => onUpdateDraft(draft.rowIndex, { include: false })}
+        />
       </td>
     </tr>
   )
@@ -1130,17 +1118,10 @@ function DraftReviewCard({
           <p className="text-sm font-medium">{draft.merchant}</p>
           <p className="text-xs text-muted-foreground">{draft.date}</p>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-destructive"
+        <RemoveDraftButton
           disabled={disabled}
-          onClick={() => onUpdateDraft(draft.rowIndex, { include: false })}
-          aria-label="Remove draft transaction"
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
+          onRemove={() => onUpdateDraft(draft.rowIndex, { include: false })}
+        />
       </div>
       {issue ? <p className="text-xs text-destructive">{issue}</p> : null}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1152,11 +1133,7 @@ function DraftReviewCard({
           disabled={disabled}
           onChange={(event) => onUpdateDraft(draft.rowIndex, { category: event.target.value })}
         >
-          {categories.map((category) => (
-            <option key={category.id ?? category.name} value={categoryNameToValue(category.name)}>
-              {category.name}
-            </option>
-          ))}
+          <CategoryOptions categories={categories} />
         </select>
         {draft.kind === "friend_paid" ? (
           <div className="flex h-9 items-center rounded-md border px-3 text-sm text-muted-foreground">
@@ -1170,11 +1147,7 @@ function DraftReviewCard({
             onChange={(event) => onUpdateDraft(draft.rowIndex, { accountId: event.target.value })}
           >
             <option value="">Select account</option>
-            {accountOptions(accounts).map((account) => (
-              <option key={account.id} value={account.id?.toString()}>
-                {account.account_name}
-              </option>
-            ))}
+            <AccountOptions accounts={accounts} />
           </select>
         )}
         <Input
@@ -1219,14 +1192,13 @@ function ManualSharedExpenseDialog({
   onCreated: () => Promise<void>
 }) {
   const firstAccountId = accountOptions(accounts)[0]?.id?.toString() ?? ""
-  const firstCategory = categories.find((category) => categoryNameToValue(category.name) === "travel")
   const [paidBy, setPaidBy] = React.useState<"me" | "friend">("me")
   const [date, setDate] = React.useState(toLocalDateString(new Date()))
   const [description, setDescription] = React.useState("")
   const [totalCost, setTotalCost] = React.useState("")
   const [myShare, setMyShare] = React.useState("")
   const [currency, setCurrency] = React.useState("CAD")
-  const [category, setCategory] = React.useState(firstCategory ? categoryNameToValue(firstCategory.name) : "travel")
+  const [category, setCategory] = React.useState("travel")
   const [accountId, setAccountId] = React.useState(firstAccountId)
   const [submitting, setSubmitting] = React.useState(false)
 
@@ -1295,11 +1267,7 @@ function ManualSharedExpenseDialog({
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
               >
-                {categories.map((item) => (
-                  <option key={item.id ?? item.name} value={categoryNameToValue(item.name)}>
-                    {item.name}
-                  </option>
-                ))}
+                <CategoryOptions categories={categories} />
               </select>
             </div>
             {paidBy === "me" ? (
@@ -1310,11 +1278,7 @@ function ManualSharedExpenseDialog({
                   value={accountId}
                   onChange={(event) => setAccountId(event.target.value)}
                 >
-                  {accountOptions(accounts).map((account) => (
-                    <option key={account.id} value={account.id?.toString()}>
-                      {account.account_name}
-                    </option>
-                  ))}
+                  <AccountOptions accounts={accounts} />
                 </select>
               </div>
             ) : null}

@@ -8,18 +8,9 @@ import { Transaction } from "@/lib/types"
 import { MermaidSankey, buildSankeyData, type AccountMap, type DeductionsMap } from "@/components/mermaid-sankey"
 import { MetricStrip } from "@/components/metric-strip"
 import { ReportStatus } from "@/components/reports/report-status"
-import { summarizeReport, toReportAccountMap } from "@/lib/report-summary"
+import { formatCurrency, summarizeReport, toReportAccountMap } from "@/lib/report-summary"
 import { getAccounts } from "@/lib/accounts"
 import { getDeductionsForTransactions } from "@/lib/deductions"
-
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
 
 export default function CashFlowPage() {
   const { startDate, endDate } = useReportsContext()

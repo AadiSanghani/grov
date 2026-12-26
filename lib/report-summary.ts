@@ -10,6 +10,8 @@ export const reportCurrency = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 })
 
+export const formatCurrency = reportCurrency.format
+
 export function toReportAccountMap(accounts: readonly {
   id?: string | number | null
   account_name: string

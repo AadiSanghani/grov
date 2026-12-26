@@ -37,6 +37,49 @@ interface TripDialogProps {
   onSubmit: (values: TripDialogValues) => Promise<void>
 }
 
+function TripDatePicker({ label, value, defaultMonth, onSelect, disabled }: {
+  label: string
+  value?: Date
+  defaultMonth?: Date
+  onSelect: (date: Date) => void
+  disabled: (date: Date) => boolean
+}) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              "w-full justify-start text-left font-normal",
+              !value && "text-muted-foreground"
+            )}
+          >
+            <CalendarIcon className="mr-2 h-4 w-4" />
+            {value ? format(value, "MMMM dd, yyyy") : "Pick a date"}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            mode="single"
+            selected={value}
+            defaultMonth={defaultMonth}
+            onSelect={(date) => {
+              if (!date) return
+              onSelect(normalizeCalendarDate(date))
+              setOpen(false)
+            }}
+            disabled={disabled}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
 export function TripDialog({
   open,
   onOpenChange,
@@ -48,8 +91,6 @@ export function TripDialog({
   const [name, setName] = React.useState("")
   const [startDate, setStartDate] = React.useState<Date | undefined>(undefined)
   const [endDate, setEndDate] = React.useState<Date | undefined>(undefined)
-  const [startOpen, setStartOpen] = React.useState(false)
-  const [endOpen, setEndOpen] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
 
   const parseDateValue = React.useCallback((value?: string | null): Date | undefined => {
@@ -117,67 +158,19 @@ export function TripDialog({
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Start date</Label>
-              <Popover open={startOpen} onOpenChange={setStartOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={cn(
-                      "w-full justify-start text-left font-normal",
-                      !startDate && "text-muted-foreground"
-                    )}
-                  >
-                    <CalendarIcon className="mr-2 h-4 w-4" />
-                    {startDate ? format(startDate, "MMMM dd, yyyy") : "Pick a date"}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={startDate}
-                    onSelect={(date) => {
-                      if (!date) return
-                      setStartDate(normalizeCalendarDate(date))
-                      setStartOpen(false)
-                    }}
-                    disabled={(date) => (endDate ? normalizeCalendarDate(date) > endDate : false)}
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
-            <div className="space-y-2">
-              <Label>End date</Label>
-              <Popover open={endOpen} onOpenChange={setEndOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={cn(
-                      "w-full justify-start text-left font-normal",
-                      !endDate && "text-muted-foreground"
-                    )}
-                  >
-                    <CalendarIcon className="mr-2 h-4 w-4" />
-                    {endDate ? format(endDate, "MMMM dd, yyyy") : "Pick a date"}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={endDate}
-                    defaultMonth={endDate ?? startDate}
-                    onSelect={(date) => {
-                      if (!date) return
-                      setEndDate(normalizeCalendarDate(date))
-                      setEndOpen(false)
-                    }}
-                    disabled={(date) => (startDate ? normalizeCalendarDate(date) < startDate : false)}
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
+            <TripDatePicker
+              label="Start date"
+              value={startDate}
+              onSelect={setStartDate}
+              disabled={(date) => (endDate ? normalizeCalendarDate(date) > endDate : false)}
+            />
+            <TripDatePicker
+              label="End date"
+              value={endDate}
+              defaultMonth={endDate ?? startDate}
+              onSelect={setEndDate}
+              disabled={(date) => (startDate ? normalizeCalendarDate(date) < startDate : false)}
+            />
           </div>
 
           <div className="flex justify-end gap-2">
