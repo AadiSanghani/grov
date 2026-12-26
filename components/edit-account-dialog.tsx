@@ -114,7 +114,7 @@ export function EditAccountDialog({ open, onOpenChange, account, setAccounts }: 
         name: name.trim(),
         type: accountType,
         subtype,
-        balance: balanceValue,
+        ...(balanceValue !== account.balance && { balance: balanceValue }),
       })
 
       const accountsData = await getAccounts()
