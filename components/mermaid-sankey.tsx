@@ -141,12 +141,10 @@ function addLink(links: SankeyDiagramLink[], source: string, target: string, amo
   links.push({ source, target, amount })
 }
 
-function formatSankeyAmount(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
+const formatSankeyAmount = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+}).format
 
 function getNodeColor(label: string, index: number): string {
   if (label === "Total Income") return "#f28e2b"

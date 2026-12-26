@@ -195,13 +195,14 @@ export async function refreshQuoteCacheForSecurity(
 
     if (upsertError) throw upsertError
 
-    // Keep security metadata fresh with provider output.
-    if (quote.name || quote.currency !== security.quote_currency) {
+    const nameChanged = quote.name !== null && quote.name !== security.name
+    const currencyChanged = quote.currency !== security.quote_currency
+    if (nameChanged || currencyChanged) {
       await supabase
         .from('investment_securities')
         .update({
-          name: quote.name ?? security.name,
-          quote_currency: quote.currency,
+          ...(nameChanged && { name: quote.name }),
+          ...(currencyChanged && { quote_currency: quote.currency }),
           updated_at: new Date().toISOString(),
         })
         .eq('id', Number(security.id))
