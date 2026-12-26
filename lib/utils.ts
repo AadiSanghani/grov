@@ -147,7 +147,7 @@ export function findCategoryByValue(
  * For incoming transactions, always returns amount.
  * Use this everywhere spending/category totals are computed or displayed.
  */
-export function getSpendingAmount(t: Transaction): number {
+export function getSpendingAmount(t: Pick<Transaction, 'amount' | 'spending_amount' | 'transaction_type'>): number {
   if (t.transaction_type === 'outgoing' && t.spending_amount != null) {
     return t.spending_amount
   }

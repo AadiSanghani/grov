@@ -1,4 +1,4 @@
-import type { Transaction, PayrollDeduction } from "@/lib/types"
+import type { CashFlowTransaction, PayrollDeduction } from "@/lib/types"
 import { getSpendingAmount, isIncomeForReporting } from "@/lib/utils"
 import { isInsurancePayrollDeductionLabel, isTaxPayrollDeductionLabel } from "@/lib/payroll-deductions"
 
@@ -159,7 +159,7 @@ function makeEmptyResult(
 }
 
 export function buildSankeyData(
-  transactions: Transaction[],
+  transactions: CashFlowTransaction[],
   accountsMap?: AccountMap,
   deductionsMap?: DeductionsMap
 ): SankeyBuildResult {

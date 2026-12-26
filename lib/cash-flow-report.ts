@@ -4,13 +4,10 @@ import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
 import { buildSankeyData } from './cash-flow-graph'
 import { summarizeReport, toReportAccountMap } from './report-summary'
-import { getCashFlowTransactions } from './transactions'
+import { readCashFlowTransactions, type TransactionRow } from './transaction-reads'
+import type { CashFlowTransaction } from './types'
 
-async function getReportAccounts() {
-  const { userId } = await auth()
-  if (!userId) throw new Error('User not authenticated')
-
-  const supabase = createServerSupabaseClient()
+async function getReportAccounts(supabase: ReturnType<typeof createServerSupabaseClient>, userId: string) {
   const accounts = []
   let after: number | undefined
   let remaining: number | undefined
@@ -34,10 +31,29 @@ async function getReportAccounts() {
   }
 }
 
+// The reducers never read ledger dates, private notes or tracking metadata.
+function toCashFlowTransaction(row: TransactionRow): CashFlowTransaction {
+  return {
+    id: row.id != null ? String(row.id) : undefined,
+    transaction_type: row.transaction_type,
+    incoming_subtype: row.incoming_subtype ?? null,
+    amount: Number(row.amount),
+    merchant: row.merchant,
+    category: row.category,
+    account_type_id: row.account_type_id != null ? String(row.account_type_id) : null,
+    to_account_type_id: row.to_account_type_id != null ? String(row.to_account_type_id) : undefined,
+    spending_amount: row.spending_amount ?? null,
+    affects_balance: row.affects_balance ?? true,
+  }
+}
+
 export async function getCashFlowReport(startDate: string, endDate: string) {
+  const { userId } = await auth()
+  if (!userId) throw new Error('User not authenticated')
+  const supabase = createServerSupabaseClient()
   const [transactions, accounts] = await Promise.all([
-    getCashFlowTransactions(startDate, endDate),
-    getReportAccounts(),
+    readCashFlowTransactions(supabase, userId, startDate, endDate, toCashFlowTransaction),
+    getReportAccounts(supabase, userId),
   ])
   const accountMap = toReportAccountMap(accounts)
   return {
