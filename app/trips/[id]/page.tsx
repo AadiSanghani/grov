@@ -35,12 +35,11 @@ import { getAccounts, type Account } from "@/lib/accounts"
 import { getCategories } from "@/lib/categories"
 import {
   deleteTrip,
-  getTripDetail,
+  getTripDetailPageData,
   getTravelTransactionsForTrip,
   setTripTravelTransactions,
   updateTrip,
 } from "@/lib/trips"
-import { getTripSharedLedger } from "@/lib/trip-shared-ledger"
 import { type Category } from "@/lib/categories"
 import { findCategoryByValue, getSpendingAmount, isReimbursementTransaction } from "@/lib/utils"
 
@@ -60,8 +59,7 @@ export default function TripDetailPage() {
   const [associationSearch, setAssociationSearch] = useState("")
   const [travelCandidates, setTravelCandidates] = useState<TripTravelCandidate[]>([])
   const [selectedAssociationIds, setSelectedAssociationIds] = useState<string[]>([])
-  const [detail, setDetail] = useState<Awaited<ReturnType<typeof getTripDetail>> | null>(null)
-  const [sharedLedger, setSharedLedger] = useState<Awaited<ReturnType<typeof getTripSharedLedger>> | null>(null)
+  const [detail, setDetail] = useState<Awaited<ReturnType<typeof getTripDetailPageData>> | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
 
@@ -70,17 +68,15 @@ export default function TripDetailPage() {
     setLoading(true)
     setLoadError(null)
     try {
-      const [detailData, categoriesData, accountsData, sharedLedgerData] = await Promise.all([
-        getTripDetail(tripId),
+      const [detailData, categoriesData, accountsData] = await Promise.all([
+        getTripDetailPageData(tripId),
         getCategories(),
         getAccounts(),
-        getTripSharedLedger(tripId),
       ])
       if (request !== requestId.current) return
       setDetail(detailData)
       setCategories(categoriesData ?? [])
       setAccounts(accountsData ?? [])
-      setSharedLedger(sharedLedgerData)
     } catch (error) {
       console.error("Failed to load trip detail:", error)
       if (request === requestId.current) setLoadError("Unable to load trip details. Please try again.")
@@ -139,7 +135,7 @@ export default function TripDetailPage() {
     )
   }
 
-  if (detail?.trip.id !== tripId || !sharedLedger) {
+  if (detail?.trip.id !== tripId) {
     return (
       <PageLayout title="Trip" description="Unable to load trip.">
         <div className="space-y-3">
@@ -307,7 +303,7 @@ export default function TripDetailPage() {
         tripId={tripId}
         accounts={accounts}
         categories={categories}
-        {...sharedLedger}
+        {...detail.sharedLedger}
         onAfterChange={loadData}
       />
 
