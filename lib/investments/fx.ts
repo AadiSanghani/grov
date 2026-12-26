@@ -2,7 +2,7 @@
 
 import { createServerSupabaseClient } from '@/ssr/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { normalizeCurrency, round2, toIsoDate } from '@/lib/investments/utils'
+import { isDateOnly, normalizeCurrency, round2, toIsoDate } from '@/lib/investments/utils'
 
 interface YahooQuoteResult {
   regularMarketPrice?: number | null
@@ -187,17 +187,20 @@ export async function getFxRate(
 
   const supabase = options?.supabaseClient ?? createServerSupabaseClient()
 
-  const { data: exactRate, error: exactRateError } = await supabase
-    .from('investment_fx_rates_cache')
-    .select('base_currency, quote_currency, rate_date, rate')
-    .eq('base_currency', baseCurrency)
-    .eq('quote_currency', quoteCurrency)
-    .eq('rate_date', rateDate)
-    .maybeSingle()
+  // PostgreSQL accepts date forms that the freshness check below cannot parse.
+  if (!isDateOnly(rateDate)) {
+    const { data: exactRate, error: exactRateError } = await supabase
+      .from('investment_fx_rates_cache')
+      .select('base_currency, quote_currency, rate_date, rate')
+      .eq('base_currency', baseCurrency)
+      .eq('quote_currency', quoteCurrency)
+      .eq('rate_date', rateDate)
+      .maybeSingle()
 
-  if (exactRateError) throw exactRateError
-  if (exactRate) {
-    return parseNumber((exactRate as FxRateRow).rate)
+    if (exactRateError) throw exactRateError
+    if (exactRate) {
+      return parseNumber((exactRate as FxRateRow).rate)
+    }
   }
 
   const { data: latestPriorRate, error: latestPriorRateError } = await supabase
