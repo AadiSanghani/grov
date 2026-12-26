@@ -116,11 +116,6 @@ export function InvestmentsTradeDialog({
   }
 
   const handleSubmit = async () => {
-    if (!canSubmit) {
-      toast.error('Please fill in all required fields')
-      return
-    }
-
     const quantity = Number(form.quantity)
     const unitPrice = Number(form.unit_price)
     const fees = Number(form.fees || '0')
@@ -149,29 +144,23 @@ export function InvestmentsTradeDialog({
     try {
       setIsSaving(true)
 
-      if (isEditing && transaction) {
-        await updateInvestmentTransaction(transaction.id, {
-          transaction_type: form.transaction_type,
-          trade_date: form.trade_date,
-          quantity,
-          unit_price: unitPrice,
-          fees,
-          trade_currency: form.trade_currency,
-          fx_rate_to_cad: fxRate,
-          notes: form.notes,
-        })
+      const trade = {
+        transaction_type: form.transaction_type,
+        trade_date: form.trade_date,
+        quantity,
+        unit_price: unitPrice,
+        fees,
+        trade_currency: form.trade_currency,
+        fx_rate_to_cad: fxRate,
+        notes: form.notes,
+      }
+      if (transaction) {
+        await updateInvestmentTransaction(transaction.id, trade)
       } else {
         await createInvestmentTransaction({
+          ...trade,
           account_type_id: form.account_type_id,
           ticker: form.ticker,
-          transaction_type: form.transaction_type,
-          trade_date: form.trade_date,
-          quantity,
-          unit_price: unitPrice,
-          fees,
-          trade_currency: form.trade_currency,
-          fx_rate_to_cad: fxRate,
-          notes: form.notes,
         })
       }
 

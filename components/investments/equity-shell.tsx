@@ -13,18 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { createEquityGrant, deleteEquityGrant, getEquityGrants, updateEquityGrant } from '@/lib/investments/equity'
 import type { EquityGrant } from '@/lib/investments/types'
 
-interface GrantFormState {
-  company_name: string
-  grant_name: string
-  symbol: string
-  total_shares: string
-  vested_shares: string
-  unvested_shares: string
-  grant_date: string
-  notes: string
-}
-
-function getInitialGrantForm(grant?: EquityGrant | null): GrantFormState {
+function getInitialGrantForm(grant?: EquityGrant | null) {
   return {
     company_name: grant?.company_name ?? '',
     grant_name: grant?.grant_name ?? '',
@@ -54,7 +43,7 @@ export function InvestmentsEquityShell() {
   const [editingGrant, setEditingGrant] = useState<EquityGrant | null>(null)
   const [deletingGrant, setDeletingGrant] = useState<EquityGrant | null>(null)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState<GrantFormState>(getInitialGrantForm())
+  const [form, setForm] = useState(() => getInitialGrantForm())
 
   const loadGrants = useCallback(async () => {
     try {
@@ -98,7 +87,7 @@ export function InvestmentsEquityShell() {
     setDialogOpen(true)
   }
 
-  const updateField = <K extends keyof GrantFormState>(key: K, value: GrantFormState[K]) => {
+  const updateField = (key: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 

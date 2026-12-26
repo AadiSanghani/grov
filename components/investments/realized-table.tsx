@@ -1,15 +1,10 @@
-import { formatCurrencyCad, formatSignedCad } from '@/components/investments/format'
+import { formatCurrencyCad, formatSignedCad, quantityFormatter } from '@/components/investments/format'
 import type { RealizedPnLRow } from '@/lib/investments/types'
 
 interface RealizedTableProps {
   rows: RealizedPnLRow[]
   emptyMessage?: string
 }
-
-const quantityFormatter = new Intl.NumberFormat('en-CA', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 6,
-})
 
 export function InvestmentsRealizedTable({ rows, emptyMessage }: RealizedTableProps) {
   if (rows.length === 0) {
