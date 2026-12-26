@@ -1,7 +1,7 @@
 "use client"
 
-import { useMemo } from 'react'
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { memo, useMemo } from 'react'
+import { Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip, type PieSectorDataItem } from 'recharts'
 import Link from 'next/link'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +13,10 @@ import { formatCurrencyCad, formatPercent } from '@/components/investments/forma
 import { useInvestmentQuery } from '@/components/investments/use-investment-query'
 import { getInvestmentAllocationData } from '@/lib/investments/portfolio'
 import type { AllocationSlice, ShareCountSlice } from '@/lib/investments/types'
+
+// Hover changes the active slice, but Recharts revisits every sector in the pie.
+const AllocationSector = memo(Sector)
+const renderAllocationSector = (props: PieSectorDataItem) => <AllocationSector {...props} />
 
 const PIE_COLORS = [
   '#22577A',
@@ -93,6 +97,7 @@ function AllocationPieCard({ title, subtitle, rows }: { title: string; subtitle:
                 <PieChart>
                   <Pie
                     data={rows}
+                    shape={renderAllocationSector}
                     dataKey="pct"
                     nameKey="label"
                     cx="50%"
