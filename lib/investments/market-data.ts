@@ -1,5 +1,6 @@
 'use server'
 
+import { dailyCloses, loadYahooClient, type YahooQuoteResult } from '@/lib/investments/yahoo'
 import { createServerSupabaseClient } from '@/ssr/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
@@ -7,37 +8,7 @@ import type {
   InvestmentQuoteSnapshot,
   InvestmentSecurity,
 } from '@/lib/investments/types'
-import { normalizeCurrency, round2, toIsoDate } from '@/lib/investments/utils'
-
-interface YahooQuoteResult {
-  regularMarketPrice?: number | null
-  regularMarketPreviousClose?: number | null
-  bid?: number | null
-  ask?: number | null
-  currency?: string | null
-  regularMarketTime?: Date | number | null
-  longName?: string | null
-  shortName?: string | null
-}
-
-interface YahooChartPoint {
-  date?: Date
-  close?: number | null
-  adjclose?: number | null
-}
-
-interface YahooChartResult {
-  quotes: YahooChartPoint[]
-  meta?: { currency?: string }
-}
-
-interface YahooFinanceClient {
-  quote: (symbol: string, options?: Record<string, unknown>) => Promise<YahooQuoteResult>
-  chart: (
-    symbol: string,
-    options: { period1: string; period2: string; interval?: '1d' | '1wk' | '1mo' },
-  ) => Promise<YahooChartResult>
-}
+import { addDays, normalizeCurrency, round2, toIsoDate } from '@/lib/investments/utils'
 
 interface QuoteCacheRow {
   security_id: number
@@ -64,26 +35,17 @@ interface QuoteProviderResult {
   payload: Record<string, unknown>
 }
 
-type SupabaseClientLike = SupabaseClient
-
 interface HistoryRange {
   startDate: string
   endDate: string
   allowFetch?: boolean
-  supabaseClient?: SupabaseClientLike
+  supabaseClient?: SupabaseClient
 }
 
 const QUOTE_MAX_AGE_MINUTES = 4 * 60
 
-let yahooClientPromise: Promise<YahooFinanceClient> | null = null
-
 function daysToMs(days: number): number {
   return days * 24 * 60 * 60 * 1000
-}
-
-function parseNumber(value: string | number | null | undefined): number {
-  if (value == null) return 0
-  return typeof value === 'number' ? value : Number(value)
 }
 
 function pickQuotePrice(quote: YahooQuoteResult): number {
@@ -103,42 +65,6 @@ function isQuoteFresh(asOfIso: string): boolean {
   const asOfMs = Date.parse(asOfIso)
   if (!Number.isFinite(asOfMs)) return false
   return Date.now() - asOfMs <= QUOTE_MAX_AGE_MINUTES * 60 * 1000
-}
-
-function localDateString(date: Date): string {
-  return date.toISOString().slice(0, 10)
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00.000Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-async function loadYahooClient(): Promise<YahooFinanceClient> {
-  if (!yahooClientPromise) {
-    yahooClientPromise = (async () => {
-      const importDynamic = new Function('m', 'return import(m)') as (moduleName: string) => Promise<unknown>
-      const mod = await importDynamic('yahoo-finance2')
-      const YahooFinanceClass = (mod as { default?: unknown }).default ?? mod
-
-      if (typeof YahooFinanceClass !== 'function') {
-        throw new Error('Invalid yahoo-finance2 export')
-      }
-
-      const client = new (YahooFinanceClass as new (opts?: { suppressNotices?: string[] }) => YahooFinanceClient)({
-        suppressNotices: ['yahooSurvey'],
-      })
-
-      if (typeof client.quote !== 'function' || typeof client.chart !== 'function') {
-        throw new Error('yahoo-finance2 client missing quote/chart methods')
-      }
-
-      return client
-    })()
-  }
-
-  return yahooClientPromise
 }
 
 async function fetchProviderQuote(yahooSymbol: string): Promise<QuoteProviderResult> {
@@ -197,20 +123,7 @@ async function fetchProviderHistory(
 
   const currency = normalizeCurrency(result.meta?.currency ?? 'USD')
 
-  const points = (result.quotes ?? [])
-    .map((row) => {
-      const closeValue = row.close ?? row.adjclose
-      const close = closeValue == null ? Number.NaN : Number(closeValue)
-      const date = row.date ? toIsoDate(row.date) : ''
-      return {
-        date,
-        close,
-      }
-    })
-    .filter((point) => point.date && Number.isFinite(point.close) && point.close > 0)
-    .sort((a, b) => a.date.localeCompare(b.date))
-
-  return points.map((point) => ({
+  return dailyCloses(result).map((point) => ({
     date: point.date,
     close: round2(point.close),
     currency,
@@ -221,8 +134,8 @@ function mapQuoteRow(row: QuoteCacheRow): InvestmentQuoteSnapshot {
   const asOf = row.as_of
   return {
     security_id: String(row.security_id),
-    price: parseNumber(row.price),
-    previous_close: row.previous_close == null ? null : parseNumber(row.previous_close),
+    price: Number(row.price),
+    previous_close: row.previous_close == null ? null : Number(row.previous_close),
     quote_currency: normalizeCurrency(row.quote_currency),
     as_of: asOf,
     source: row.source,
@@ -236,7 +149,6 @@ export async function getCachedQuoteSnapshots(
   if (securityIds.length === 0) return new Map()
 
   const ids = Array.from(new Set(securityIds.map((id) => Number(id))))
-  if (ids.length === 0) return new Map()
 
   const supabase = createServerSupabaseClient()
   const { data, error } = await supabase
@@ -257,25 +169,10 @@ export async function getCachedQuoteSnapshots(
 export async function refreshQuoteCacheForSecurity(
   security: InvestmentSecurity,
   options?: {
-    force?: boolean
-    supabaseClient?: SupabaseClientLike
+    supabaseClient?: SupabaseClient
   },
 ): Promise<InvestmentQuoteSnapshot | null> {
   const supabase = options?.supabaseClient ?? createServerSupabaseClient()
-
-  if (!options?.force) {
-    const { data: existing, error: existingError } = await supabase
-      .from('investment_quotes_cache')
-      .select('security_id, quote_currency, price, previous_close, as_of, source')
-      .eq('security_id', Number(security.id))
-      .maybeSingle()
-
-    if (existingError) throw existingError
-
-    if (existing && isQuoteFresh((existing as QuoteCacheRow).as_of)) {
-      return mapQuoteRow(existing as QuoteCacheRow)
-    }
-  }
 
   try {
     const quote = await fetchProviderQuote(security.yahoo_symbol)
@@ -340,40 +237,6 @@ export async function refreshQuoteCacheForSecurity(
   }
 }
 
-export async function getQuoteSnapshotsForSecurities(
-  securities: InvestmentSecurity[],
-  options?: {
-    allowFetch?: boolean
-    forceRefresh?: boolean
-  },
-): Promise<Map<string, InvestmentQuoteSnapshot>> {
-  const map = await getCachedQuoteSnapshots(securities.map((security) => security.id))
-  const allowFetch = options?.allowFetch ?? true
-
-  if (!allowFetch) {
-    return map
-  }
-
-  await Promise.all(
-    securities.map(async (security) => {
-      const existing = map.get(security.id)
-      if (existing && !existing.stale && !options?.forceRefresh) {
-        return
-      }
-
-      const refreshed = await refreshQuoteCacheForSecurity(security, {
-        force: Boolean(options?.forceRefresh),
-      })
-
-      if (refreshed) {
-        map.set(security.id, refreshed)
-      }
-    }),
-  )
-
-  return map
-}
-
 export async function getHistoricalSeriesForSecurity(
   security: InvestmentSecurity,
   input: HistoryRange,
@@ -403,7 +266,7 @@ async function loadHistory(
 
   const cachedPoints = ((cachedRows as HistoryCacheRow[] | null) ?? []).map((row) => ({
     date: row.price_date,
-    close: round2(parseNumber(row.close_price)),
+    close: round2(Number(row.close_price)),
     currency: normalizeCurrency(row.quote_currency),
   }))
 
@@ -411,7 +274,7 @@ async function loadHistory(
   const cacheNeedsExtension =
     !latestCachedDate || Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${latestCachedDate}T00:00:00Z`) > daysToMs(3)
 
-  if (!allowFetch || (!cacheNeedsExtension && cachedPoints.length > 0)) {
+  if (!allowFetch || !cacheNeedsExtension) {
     return cachedPoints
   }
 
@@ -450,7 +313,7 @@ async function loadHistory(
 
     return ((mergedRows as HistoryCacheRow[] | null) ?? []).map((row) => ({
       date: row.price_date,
-      close: round2(parseNumber(row.close_price)),
+      close: round2(Number(row.close_price)),
       currency: normalizeCurrency(row.quote_currency),
     }))
   } catch (error) {
@@ -459,29 +322,12 @@ async function loadHistory(
   }
 }
 
-export async function refreshHistoryForSecurity(
-  security: InvestmentSecurity,
-  input: {
-    startDate: string
-    endDate: string
-    supabaseClient?: SupabaseClientLike
-  },
-): Promise<number> {
-  const points = await getHistoricalSeriesForSecurity(security, {
-    startDate: input.startDate,
-    endDate: input.endDate,
-    allowFetch: true,
-    supabaseClient: input.supabaseClient,
-  })
-  return points.length
-}
-
 async function refreshQuoteForRecentHistory(
   security: InvestmentSecurity,
-  supabaseClient?: SupabaseClientLike,
+  supabaseClient?: SupabaseClient,
 ) {
-  const quote = await refreshQuoteCacheForSecurity(security, { force: true, supabaseClient })
-  const today = localDateString(new Date())
+  const quote = await refreshQuoteCacheForSecurity(security, { supabaseClient })
+  const today = toIsoDate(new Date())
   const range = { startDate: addDays(today, -420), endDate: addDays(today, 1), supabaseClient }
   return { quote, range }
 }
@@ -489,31 +335,22 @@ async function refreshQuoteForRecentHistory(
 export async function refreshQuoteAndRecentHistory(
   security: InvestmentSecurity,
   options?: {
-    supabaseClient?: SupabaseClientLike
+    supabaseClient?: SupabaseClient
   },
 ): Promise<{ quoteUpdated: boolean; historyPoints: number }> {
   const { quote, range } = await refreshQuoteForRecentHistory(security, options?.supabaseClient)
-  const historyPoints = await refreshHistoryForSecurity(security, range)
+  const history = await getHistoricalSeriesForSecurity(security, range)
 
   return {
     quoteUpdated: Boolean(quote),
-    historyPoints,
+    historyPoints: history.length,
   }
 }
 
 export async function warmMarketCacheForSecurity(
   security: InvestmentSecurity,
-  options?: { supabaseClient?: SupabaseClientLike },
+  options?: { supabaseClient?: SupabaseClient },
 ): Promise<void> {
   const { range } = await refreshQuoteForRecentHistory(security, options?.supabaseClient)
   await loadHistory(security, range, 'warm')
-}
-
-export async function warmInvestmentMarketCaches(
-  securities: InvestmentSecurity[],
-  options?: {
-    supabaseClient?: SupabaseClientLike
-  },
-): Promise<void> {
-  await Promise.all(securities.map((security) => warmMarketCacheForSecurity(security, options)))
 }

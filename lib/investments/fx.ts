@@ -1,87 +1,15 @@
 'use server'
 
+import { dailyCloses, loadYahooClient } from '@/lib/investments/yahoo'
 import { createServerSupabaseClient } from '@/ssr/client'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isDateOnly, normalizeCurrency, round2, toIsoDate } from '@/lib/investments/utils'
-
-interface YahooQuoteResult {
-  regularMarketPrice?: number | null
-  regularMarketPreviousClose?: number | null
-}
-
-interface YahooChartPoint {
-  date?: Date
-  close?: number | null
-  adjclose?: number | null
-}
-
-interface YahooChartResult {
-  quotes: YahooChartPoint[]
-}
-
-interface YahooFinanceClient {
-  quote: (symbol: string, options?: Record<string, unknown>) => Promise<YahooQuoteResult>
-  chart: (
-    symbol: string,
-    options: { period1: string; period2: string; interval?: '1d' | '1wk' | '1mo' },
-  ) => Promise<YahooChartResult>
-}
+import { addDays, getDateInterval, isDateOnly, normalizeCurrency, toIsoDate } from '@/lib/investments/utils'
 
 interface FxRateRow {
   base_currency: string
   quote_currency: string
   rate_date: string
   rate: string | number
-}
-
-type SupabaseClientLike = SupabaseClient
-
-let yahooClientPromise: Promise<YahooFinanceClient> | null = null
-
-function localDateString(date: Date): string {
-  return date.toISOString().slice(0, 10)
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00.000Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-function getDateInterval(startDate: string, endDate: string): string[] {
-  const values: string[] = []
-  let cursor = startDate
-  while (cursor <= endDate) {
-    values.push(cursor)
-    cursor = addDays(cursor, 1)
-  }
-  return values
-}
-
-function parseNumber(value: string | number): number {
-  return typeof value === 'number' ? value : Number(value)
-}
-
-async function loadYahooClient(): Promise<YahooFinanceClient> {
-  if (!yahooClientPromise) {
-    yahooClientPromise = (async () => {
-      const importDynamic = new Function('m', 'return import(m)') as (moduleName: string) => Promise<unknown>
-      const mod = await importDynamic('yahoo-finance2')
-      const YahooFinanceClass = (mod as { default?: unknown }).default ?? mod
-
-      if (typeof YahooFinanceClass !== 'function') {
-        throw new Error('Invalid yahoo-finance2 export')
-      }
-
-      const client = new (YahooFinanceClass as new (opts?: { suppressNotices?: string[] }) => YahooFinanceClient)({
-        suppressNotices: ['yahooSurvey'],
-      })
-
-      return client
-    })()
-  }
-
-  return yahooClientPromise
 }
 
 function pickHistoricalCloseOnOrBeforeDate(
@@ -109,20 +37,7 @@ async function fetchRateFromYahoo(baseCurrency: string, quoteCurrency: string, d
       interval: '1d',
     })
 
-    const points = (result.quotes ?? [])
-      .map((row) => {
-        const closeRaw = row.close ?? row.adjclose
-        const close = closeRaw == null ? Number.NaN : Number(closeRaw)
-        const pointDate = row.date ? toIsoDate(row.date) : ''
-        return {
-          date: pointDate,
-          close,
-        }
-      })
-      .filter((point) => point.date && Number.isFinite(point.close) && point.close > 0)
-      .sort((a, b) => a.date.localeCompare(b.date))
-
-    return pickHistoricalCloseOnOrBeforeDate(points, date)
+    return pickHistoricalCloseOnOrBeforeDate(dailyCloses(result), date)
   }
 
   try {
@@ -167,7 +82,7 @@ export async function getFxRate(
   toCurrency: string,
   dateInput?: string | Date,
   options?: {
-    supabaseClient?: SupabaseClientLike
+    supabaseClient?: SupabaseClient
   },
 ): Promise<number> {
   const baseCurrency = normalizeCurrency(fromCurrency)
@@ -182,7 +97,7 @@ export async function getFxRate(
   }
 
   const requestedDate = toIsoDate(dateInput ?? new Date())
-  const today = localDateString(new Date())
+  const today = toIsoDate(new Date())
   const rateDate = requestedDate > today ? today : requestedDate
 
   const supabase = options?.supabaseClient ?? createServerSupabaseClient()
@@ -199,7 +114,7 @@ export async function getFxRate(
 
     if (exactRateError) throw exactRateError
     if (exactRate) {
-      return parseNumber((exactRate as FxRateRow).rate)
+      return Number((exactRate as FxRateRow).rate)
     }
   }
 
@@ -219,7 +134,7 @@ export async function getFxRate(
     const row = latestPriorRate as FxRateRow
     const staleMs = Date.parse(`${rateDate}T00:00:00Z`) - Date.parse(`${row.rate_date}T00:00:00Z`)
     if (staleMs <= 7 * 24 * 60 * 60 * 1000) {
-      return parseNumber(row.rate)
+      return Number(row.rate)
     }
   }
 
@@ -245,35 +160,20 @@ export async function getFxRate(
   return fetchedRate
 }
 
-export async function convertToCad(
-  amount: number,
-  currency: string,
-  dateInput?: string | Date,
-  options?: {
-    supabaseClient?: SupabaseClientLike
-  },
-): Promise<number> {
-  const normalized = normalizeCurrency(currency)
-  if (normalized === 'CAD') return amount
-
-  const rate = await getFxRate(normalized, 'CAD', dateInput, options)
-  return round2(amount * rate)
-}
-
 export async function getFxRateSeries(
   fromCurrency: string,
   toCurrency: string,
   startDateInput: string | Date,
   endDateInput: string | Date,
   options?: {
-    supabaseClient?: SupabaseClientLike
+    supabaseClient?: SupabaseClient
   },
 ): Promise<Map<string, number>> {
   const baseCurrency = normalizeCurrency(fromCurrency)
   const quoteCurrency = normalizeCurrency(toCurrency)
   const startDate = toIsoDate(startDateInput)
   const requestedEndDate = toIsoDate(endDateInput)
-  const today = localDateString(new Date())
+  const today = toIsoDate(new Date())
   const endDate = requestedEndDate > today ? today : requestedEndDate
   const dates = getDateInterval(startDate, endDate)
 
@@ -317,10 +217,10 @@ export async function getFxRateSeries(
 
   const exactRates = new Map<string, number>()
   for (const row of rangeRows ?? []) {
-    exactRates.set(row.rate_date, parseNumber(row.rate))
+    exactRates.set(row.rate_date, Number(row.rate))
   }
 
-  let lastRate = priorRow ? parseNumber(priorRow.rate) : null
+  let lastRate = priorRow ? Number(priorRow.rate) : null
 
   if (lastRate == null && exactRates.size === 0) {
     const fallback = await getFxRate(baseCurrency, quoteCurrency, endDate, options)
@@ -351,7 +251,7 @@ export async function getFxRateSeries(
 export async function warmDefaultFxPairs(
   dateInput?: string | Date,
   options?: {
-    supabaseClient?: SupabaseClientLike
+    supabaseClient?: SupabaseClient
   },
 ): Promise<void> {
   await Promise.all([

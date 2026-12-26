@@ -19,7 +19,7 @@ import { InvestmentsRecentTransactions } from '@/components/investments/recent-t
 import { InvestmentsStateBlock } from '@/components/investments/state-block'
 import { InvestmentsSummaryCards } from '@/components/investments/summary-cards'
 import { InvestmentsTradeDialog } from '@/components/investments/trade-dialog'
-import { upsertInvestmentHoldingOverrideAction } from '@/lib/investments/actions'
+import { upsertInvestmentHoldingOverride } from '@/lib/investments/holding-overrides'
 import { deleteInvestmentTransaction } from '@/lib/investments/transactions'
 import { getInvestmentDashboardData } from '@/lib/investments/portfolio'
 import type { DerivedHolding, InvestmentDashboardData, InvestmentTimeRange, InvestmentTransaction } from '@/lib/investments/types'
@@ -202,7 +202,7 @@ export function InvestmentsDashboardShell() {
 
     try {
       setIsSavingHolding(true)
-      await upsertInvestmentHoldingOverrideAction({
+      await upsertInvestmentHoldingOverride({
         account_type_id: editingHolding.original_account_type_id,
         security_id: editingHolding.original_security_id,
         override_account_type_id: holdingForm.account_type_id,

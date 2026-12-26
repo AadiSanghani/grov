@@ -1,7 +1,6 @@
 'use server'
 
-import { auth } from '@clerk/nextjs/server'
-import { createServerSupabaseClient } from '@/ssr/client'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import type {
   CreateEquityGrantInput,
   EquityGrant,
@@ -23,17 +22,6 @@ interface EquityGrantRow {
   updated_at: string
 }
 
-function requireUserId(userId: string | null): string {
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
-  return userId
-}
-
-function parseNumber(value: string | number): number {
-  return typeof value === 'number' ? value : Number(value)
-}
-
 function mapRow(row: EquityGrantRow): EquityGrant {
   return {
     id: String(row.id),
@@ -41,9 +29,9 @@ function mapRow(row: EquityGrantRow): EquityGrant {
     company_name: row.company_name,
     grant_name: row.grant_name,
     symbol: row.symbol,
-    total_shares: parseNumber(row.total_shares),
-    vested_shares: parseNumber(row.vested_shares),
-    unvested_shares: parseNumber(row.unvested_shares),
+    total_shares: Number(row.total_shares),
+    vested_shares: Number(row.vested_shares),
+    unvested_shares: Number(row.unvested_shares),
     grant_date: row.grant_date,
     notes: row.notes,
     created_at: row.created_at,
@@ -52,14 +40,13 @@ function mapRow(row: EquityGrantRow): EquityGrant {
 }
 
 export async function getEquityGrants(): Promise<EquityGrant[]> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   const { data, error } = await supabase
     .from('equity_grants')
     .select('*')
-    .eq('user_id', resolvedUserId)
+    .eq('user_id', userId)
     .order('created_at', { ascending: false })
 
   if (error) throw error
@@ -68,8 +55,7 @@ export async function getEquityGrants(): Promise<EquityGrant[]> {
 }
 
 export async function createEquityGrant(input: CreateEquityGrantInput): Promise<EquityGrant> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   if (!input.company_name?.trim()) {
@@ -99,7 +85,7 @@ export async function createEquityGrant(input: CreateEquityGrantInput): Promise<
   const { data, error } = await supabase
     .from('equity_grants')
     .insert({
-      user_id: resolvedUserId,
+      user_id: userId,
       company_name: input.company_name.trim(),
       grant_name: input.grant_name.trim(),
       symbol: input.symbol?.trim().toUpperCase() || null,
@@ -121,8 +107,7 @@ export async function updateEquityGrant(
   grantId: string,
   input: UpdateEquityGrantInput,
 ): Promise<EquityGrant> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   const updates: Record<string, unknown> = {
@@ -142,7 +127,7 @@ export async function updateEquityGrant(
     .from('equity_grants')
     .update(updates)
     .eq('id', Number(grantId))
-    .eq('user_id', resolvedUserId)
+    .eq('user_id', userId)
     .select('*')
     .single()
 
@@ -152,15 +137,14 @@ export async function updateEquityGrant(
 }
 
 export async function deleteEquityGrant(grantId: string): Promise<{ success: boolean }> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   const { error } = await supabase
     .from('equity_grants')
     .delete()
     .eq('id', Number(grantId))
-    .eq('user_id', resolvedUserId)
+    .eq('user_id', userId)
 
   if (error) throw error
 

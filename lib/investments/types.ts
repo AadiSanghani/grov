@@ -6,7 +6,6 @@ export interface InvestmentAccount {
   id: string
   account_name: string
   account_subtype: string
-  base_currency: string
 }
 
 export interface InvestmentSecurity {
@@ -74,16 +73,12 @@ export interface DerivedHolding {
   quantity: number
   holding_currency: string
   avg_cost: number
-  avg_cost_cad: number
   cost_basis: number
   cost_basis_cad: number
   current_price: number
   current_price_currency: string
   market_value: number
   market_value_cad: number
-  previous_close_price: number | null
-  previous_close_value: number | null
-  previous_close_value_cad: number | null
   day_change: number
   day_change_cad: number
   unrealized_pnl: number
@@ -95,7 +90,6 @@ export interface DerivedHolding {
   has_override: boolean
   original_account_type_id: string
   original_security_id: string
-  original_ticker: string
 }
 
 export interface InvestmentHoldingOverride {
@@ -155,11 +149,7 @@ export interface PortfolioSeriesPoint {
   normalized: number
 }
 
-export interface BenchmarkSeriesPoint {
-  date: string
-  value_cad: number
-  normalized: number
-}
+export type BenchmarkSeriesPoint = PortfolioSeriesPoint
 
 export interface InvestmentDashboardData {
   primary_currency: "CAD"
@@ -167,9 +157,6 @@ export interface InvestmentDashboardData {
   summary: PortfolioSummary
   holdings: DerivedHolding[]
   realized_preview: RealizedPnLRow[]
-  allocation_by_account: AllocationSlice[]
-  allocation_by_currency: AllocationSlice[]
-  allocation_by_security: AllocationSlice[]
   portfolio_series: PortfolioSeriesPoint[]
   benchmark_series: BenchmarkSeriesPoint[]
   transactions: InvestmentTransaction[]
@@ -180,7 +167,6 @@ export interface InvestmentDashboardData {
 export interface InvestmentAllocationData {
   primary_currency: "CAD"
   as_of: string | null
-  summary: PortfolioSummary
   holdings: DerivedHolding[]
   allocation_by_account: AllocationSlice[]
   allocation_by_currency: AllocationSlice[]
