@@ -33,7 +33,7 @@ export function AppSidebar() {
   const expanded = isMobile || open
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar>
       <SidebarHeader className="h-20 justify-center px-3">
         <div className="flex items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
           {expanded && (
@@ -55,7 +55,6 @@ export function AppSidebar() {
                   return (
                     <SidebarMenuItem key={item.title}>
                       <SidebarMenuButton
-                        asChild
                         isActive={isActive}
                         tooltip={item.title}
                         className="h-11 gap-3 rounded-lg px-3 text-sm font-medium group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:p-3! md:h-9"
