@@ -4,7 +4,7 @@ import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { readCashFlowTransactions, recentTransactionsQuery, type TransactionRow } from './transaction-reads'
 import type { Transaction } from './types'
 import { createDeductions, deleteDeductionsByTransactionId, getDeductionsByTransactionId } from './deductions'
-import { normalizeIncomingSubtype, parseLocalDate, toDateOnlyString } from './utils'
+import { isIncomeForReporting, normalizeIncomingSubtype, parseLocalDate, toDateOnlyString } from './utils'
 import { ledgerRequest, type LedgerPage } from './ledger/pagination'
 import type { TransactionFilters } from './types'
 
@@ -71,6 +71,20 @@ export async function getTransactionsInRange(startDate: string, endDate: string)
 export async function getCashFlowTransactions(startDate: string, endDate: string): Promise<Transaction[]> {
   const userId = await requireUserId()
   return readCashFlowTransactions(createServerSupabaseClient(), userId, startDate, endDate, mapTransactionForClient)
+}
+
+export async function getIncomeCategoryTransactions(startDate: string, endDate: string): Promise<Transaction[]> {
+  const userId = await requireUserId()
+  const supabase = createServerSupabaseClient()
+  const { data, error } = await supabase.from('transactions')
+    .select('*, source_account:account_types!transactions_account_type_id_fkey(account_type)')
+    .eq('user_id', userId).eq('source_account.user_id', userId)
+    .gte('date', startDate).lte('date', endDate).order('date', { ascending: false })
+    .overrideTypes<(TransactionRow & { source_account: { account_type: string | null } | null })[], { merge: false }>()
+  if (error) throw error
+  return (data ?? [])
+    .filter(row => isIncomeForReporting(row) && row.source_account?.account_type !== 'Investments')
+    .map(mapTransactionForClient)
 }
 
 export async function getRecentTransactionsForAccount(accountId: string | number, limit = 10) {

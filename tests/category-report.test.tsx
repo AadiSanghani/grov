@@ -5,8 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest"
 import { CategoryReport } from "@/components/reports/category-report"
 import type { Transaction } from "@/lib/types"
 
-const actions = vi.hoisted(() => ({ transactions: vi.fn(), categories: vi.fn(), accounts: vi.fn() }))
-vi.mock("@/lib/transactions", () => ({ getTransactionsInRange: actions.transactions }))
+const actions = vi.hoisted(() => ({ transactions: vi.fn(), categories: vi.fn(), accounts: vi.fn(), income: vi.fn() }))
+vi.mock("@/lib/transactions", () => ({ getTransactionsInRange: actions.transactions, getIncomeCategoryTransactions: actions.income }))
 vi.mock("@/lib/categories", () => ({ getCategories: actions.categories }))
 vi.mock("@/lib/accounts", () => ({ getAccounts: actions.accounts }))
 const period = { startDate: "2026-10-01", endDate: "2026-10-31" }
@@ -42,10 +42,6 @@ beforeEach(() => {
     { name: "Paychecks", emoji: "", group_name: "Income" },
     { name: "Dividends", emoji: "", group_name: "Income" },
   ])
-  actions.accounts.mockResolvedValue([
-    { id: "cash", account_name: "Checking", account_type: "Cash", category: "asset" },
-    { id: "investments", account_name: "Portfolio", account_type: "Investments", category: "asset" },
-  ])
 })
 
 it("opens an overview category link and clears the transaction filter", async () => {
@@ -75,11 +71,10 @@ it("opens an overview category link and clears the transaction filter", async ()
   expect(window.location.search).toBe("")
 })
 
-it("keeps direct investment deposits out of the income breakdown", async () => {
+it("renders the income breakdown from the income category read", async () => {
   window.history.replaceState(null, "", "/reports/income")
-  actions.transactions.mockResolvedValue([
+  actions.income.mockResolvedValue([
     transaction({ id: "1", merchant: "Employer", category: "paychecks", transaction_type: "incoming", incoming_subtype: "income", amount: 1000 }),
-    transaction({ id: "2", merchant: "Broker", category: "dividends", transaction_type: "incoming", incoming_subtype: "income", account_type_id: "investments", amount: 200 }),
   ])
 
   render(<CategoryReport kind="income" />)
@@ -89,7 +84,9 @@ it("keeps direct investment deposits out of the income breakdown", async () => {
   expect(within(chart).getByText("Paychecks")).toBeVisible()
   expect(within(categoryPanel).getByRole("heading", { name: "Category breakdown" })).toBeVisible()
   await waitFor(() => expect(screen.getByText("Employer")).toBeVisible())
-  expect(screen.queryByText("Broker")).not.toBeInTheDocument()
+  expect(actions.income).toHaveBeenCalledWith("2026-10-01", "2026-10-31")
+  expect(actions.transactions).not.toHaveBeenCalled()
+  expect(actions.accounts).not.toHaveBeenCalled()
   expect(screen.getByText("Total income").nextElementSibling).toHaveTextContent("$1,000.00")
 })
 
