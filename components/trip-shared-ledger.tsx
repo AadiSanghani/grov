@@ -55,6 +55,8 @@ interface TripSharedLedgerProps {
 type TabKey = "overview" | "ledger" | "reconcile"
 type DraftGroupKey = TripImportDraftTransaction["kind"]
 
+const DRAFT_PAGE_SIZE = 12
+
 function formatCurrency(amount: number, currency = "CAD") {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -449,6 +451,7 @@ function ImportTripCsvDialog({
   const [categoryMap, setCategoryMap] = React.useState<Record<string, string>>({})
   const [drafts, setDrafts] = React.useState<TripImportDraftTransaction[]>([])
   const [submitting, setSubmitting] = React.useState(false)
+  const [reviewVersion, setReviewVersion] = React.useState(0)
   const [fileInputKey, setFileInputKey] = React.useState(0)
 
   const resetImportState = React.useCallback(() => {
@@ -494,6 +497,7 @@ function ImportTripCsvDialog({
       selfParticipant: participant || undefined,
       categoryMap,
     })
+    setReviewVersion((version) => version + 1)
     setPreview(parsed)
     setSelfParticipant(participant || parsed.suggestedSelfParticipant || "")
     const nextMap: Record<string, string> = {}
@@ -724,6 +728,7 @@ function ImportTripCsvDialog({
               </div>
 
               <DraftReview
+                key={reviewVersion}
                 drafts={drafts}
                 accounts={accounts}
                 categories={categories}
@@ -838,25 +843,25 @@ function DraftReview({
     friend_paid: true,
     payment: true,
   })
+  const [pages, setPages] = React.useState({ you_paid: 0, friend_paid: 0, payment: 0 })
+  const heading = React.useRef<HTMLHeadingElement>(null)
+  const reviewId = React.useId()
   const includedDrafts = drafts.filter((draft) => draft.include)
-
-  if (includedDrafts.length === 0) {
-    return (
-      <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
-        No transactions selected for import.
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-3">
       <div>
-        <Label>Review transactions</Label>
+        <h3 ref={heading} tabIndex={-1} className="text-sm font-medium">Review transactions</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Remove charges already recorded in Grov to skip creating a second transaction. Their CSV entries still count toward the shared ledger.
         </p>
       </div>
 
+      {includedDrafts.length === 0 && (
+        <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+          No transactions selected for import.
+        </div>
+      )}
       {(["you_paid", "friend_paid", "payment"] as DraftGroupKey[]).map((kind) => {
         const groupDrafts = includedDrafts.filter((draft) => draft.kind === kind)
         if (groupDrafts.length === 0) return null
@@ -865,6 +870,17 @@ function DraftReview({
           0
         )
         const isOpen = openGroups[kind]
+        const pageCount = Math.ceil(groupDrafts.length / DRAFT_PAGE_SIZE)
+        const page = Math.min(pages[kind], pageCount - 1)
+        const start = page * DRAFT_PAGE_SIZE
+        const visibleDrafts = groupDrafts.slice(start, start + DRAFT_PAGE_SIZE)
+        const issueIndex = groupDrafts.findIndex((draft) => draftIssue(draft) !== null)
+        const toggleId = `${reviewId}-${kind}`
+        const removeDraft = (rowIndex: number) => {
+          const target = groupDrafts.length === 1 ? heading.current : document.getElementById(toggleId)
+          target?.focus()
+          onUpdateDraft(rowIndex, { include: false })
+        }
         return (
           <section key={kind} className="overflow-hidden rounded-lg border">
             <header className="flex flex-col gap-3 border-b bg-muted/30 p-3 lg:flex-row lg:items-center lg:justify-between">
@@ -872,6 +888,8 @@ function DraftReview({
                 type="button"
                 className="flex items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={disabled}
+                id={toggleId}
+                aria-expanded={isOpen}
                 onClick={() => setOpenGroups((prev) => ({ ...prev, [kind]: !prev[kind] }))}
               >
                 {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
@@ -885,6 +903,26 @@ function DraftReview({
               </button>
 
               <div className="flex flex-wrap items-center gap-2">
+                {issueIndex >= 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={(event) => {
+                      const section = event.currentTarget.closest("section")
+                      const rowIndex = groupDrafts[issueIndex].rowIndex
+                      setOpenGroups((prev) => ({ ...prev, [kind]: true }))
+                      setPages((prev) => ({ ...prev, [kind]: Math.floor(issueIndex / DRAFT_PAGE_SIZE) }))
+                      requestAnimationFrame(() => {
+                        const rows = section?.querySelectorAll<HTMLElement>(`[data-issue-row="${rowIndex}"]`)
+                        Array.from(rows ?? []).find((row) => row.getClientRects().length)?.focus()
+                      })
+                    }}
+                  >
+                    Review issue in row {groupDrafts[issueIndex].rowIndex}
+                  </Button>
+                )}
                 {kind !== "payment" ? (
                   <select
                     className="h-8 rounded-md border border-input bg-background px-2 text-xs"
@@ -921,7 +959,10 @@ function DraftReview({
                   size="sm"
                   className="text-destructive hover:text-destructive"
                   disabled={disabled}
-                  onClick={() => onUpdateGroup(kind, { include: false })}
+                  onClick={() => {
+                    heading.current?.focus()
+                    onUpdateGroup(kind, { include: false })
+                  }}
                 >
                   Remove all
                 </Button>
@@ -930,6 +971,25 @@ function DraftReview({
 
             {isOpen ? (
               <>
+                {pageCount > 1 && (
+                  <label className="flex items-center gap-2 border-b px-3 py-2 text-sm">
+                    Review page
+                    <select
+                      className="h-9 rounded-md border border-input bg-background px-2"
+                      aria-label={`Review page for ${draftGroupLabel(kind)}`}
+                      disabled={disabled}
+                      value={page}
+                      onChange={(event) => {
+                        const nextPage = Number(event.target.value)
+                        setPages((prev) => ({ ...prev, [kind]: nextPage }))
+                      }}
+                    >
+                      {Array.from({ length: pageCount }, (_, i) => (
+                        <option key={i} value={i}>{i + 1} of {pageCount}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <div className="hidden overflow-x-auto lg:block">
                   <table className="w-full min-w-[1280px] text-sm">
                     <thead>
@@ -945,13 +1005,14 @@ function DraftReview({
                       </tr>
                     </thead>
                     <tbody>
-                      {groupDrafts.map((draft) => (
+                      {visibleDrafts.map((draft) => (
                         <DraftReviewRow
                           key={draft.rowIndex}
                           draft={draft}
                           accounts={accounts}
                           categories={categories}
                           onUpdateDraft={onUpdateDraft}
+                          onRemove={removeDraft}
                           disabled={disabled}
                         />
                       ))}
@@ -959,13 +1020,14 @@ function DraftReview({
                   </table>
                 </div>
                 <div className="space-y-2 p-2 lg:hidden">
-                  {groupDrafts.map((draft) => (
+                  {visibleDrafts.map((draft) => (
                     <DraftReviewCard
                       key={draft.rowIndex}
                       draft={draft}
                       accounts={accounts}
                       categories={categories}
                       onUpdateDraft={onUpdateDraft}
+                      onRemove={removeDraft}
                       disabled={disabled}
                     />
                   ))}
@@ -1000,17 +1062,24 @@ function DraftReviewRow({
   accounts,
   categories,
   onUpdateDraft,
+  onRemove,
   disabled = false,
 }: {
   draft: TripImportDraftTransaction
   accounts: Account[]
   categories: Category[]
+  onRemove: (rowIndex: number) => void
   onUpdateDraft: (rowIndex: number, patch: Partial<TripImportDraftTransaction>) => void
   disabled?: boolean
 }) {
   const issue = draftIssue(draft)
   return (
-    <tr className={cn("border-b last:border-0", issue && "bg-destructive/5")}>
+    <tr
+      data-issue-row={issue ? draft.rowIndex : undefined}
+      tabIndex={issue ? -1 : undefined}
+      aria-label={issue ? `CSV row ${draft.rowIndex}: ${issue}` : undefined}
+      className={cn("border-b last:border-0", issue && "bg-destructive/5")}
+    >
       <td className="px-3 py-2 align-top">
         <Input
           className="h-8 w-32"
@@ -1090,7 +1159,7 @@ function DraftReviewRow({
       <td className="px-3 py-2 text-right align-top">
         <RemoveDraftButton
           disabled={disabled}
-          onRemove={() => onUpdateDraft(draft.rowIndex, { include: false })}
+          onRemove={() => onRemove(draft.rowIndex)}
         />
       </td>
     </tr>
@@ -1102,17 +1171,25 @@ function DraftReviewCard({
   accounts,
   categories,
   onUpdateDraft,
+  onRemove,
   disabled = false,
 }: {
   draft: TripImportDraftTransaction
   accounts: Account[]
   categories: Category[]
+  onRemove: (rowIndex: number) => void
   onUpdateDraft: (rowIndex: number, patch: Partial<TripImportDraftTransaction>) => void
   disabled?: boolean
 }) {
   const issue = draftIssue(draft)
   return (
-    <div className={cn("space-y-3 rounded-md border p-3", issue && "border-destructive/40 bg-destructive/5")}>
+    <div
+      role={issue ? "group" : undefined}
+      data-issue-row={issue ? draft.rowIndex : undefined}
+      tabIndex={issue ? -1 : undefined}
+      aria-label={issue ? `CSV row ${draft.rowIndex}: ${issue}` : undefined}
+      className={cn("space-y-3 rounded-md border p-3", issue && "border-destructive/40 bg-destructive/5")}
+    >
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-sm font-medium">{draft.merchant}</p>
@@ -1120,7 +1197,7 @@ function DraftReviewCard({
         </div>
         <RemoveDraftButton
           disabled={disabled}
-          onRemove={() => onUpdateDraft(draft.rowIndex, { include: false })}
+          onRemove={() => onRemove(draft.rowIndex)}
         />
       </div>
       {issue ? <p className="text-xs text-destructive">{issue}</p> : null}
