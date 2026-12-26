@@ -1,7 +1,6 @@
 'use server'
 
-import { createServerSupabaseClient } from '@/ssr/client'
-import { auth } from '@clerk/nextjs/server'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { type Merchant } from '@/lib/types'
 
 const DEFAULT_MERCHANTS = [
@@ -23,11 +22,7 @@ const DEFAULT_MERCHANTS = [
 
 export async function getMerchants(): Promise<Merchant[]> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const { data, error } = await supabase
     .from('merchants')
@@ -70,11 +65,7 @@ async function seedDefaultMerchants(userId: string): Promise<Merchant[]> {
 
 export async function createMerchant(name: string): Promise<Merchant> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const trimmedName = name.trim()
   if (!trimmedName) {

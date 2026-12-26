@@ -2,6 +2,7 @@
 
 import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
+import { ensureTripOwnership, toNumericTripId } from './trip-access'
 import {
   type Transaction,
   type Trip,
@@ -46,12 +47,6 @@ interface TransactionRow {
 
 interface TripInput {
   name: string
-  start_date?: Date | string | null
-  end_date?: Date | string | null
-}
-
-interface TripUpdateInput {
-  name?: string
   start_date?: Date | string | null
   end_date?: Date | string | null
 }
@@ -111,14 +106,6 @@ function mapTransactionRow(row: TransactionRow): Transaction {
 
 function isTravelCategory(category: string | null | undefined): boolean {
   return categoryNameToValue(category ?? '') === 'travel'
-}
-
-function toNumericTripId(tripId: string | number): number {
-  const numeric = typeof tripId === 'number' ? tripId : Number(tripId)
-  if (!Number.isInteger(numeric) || numeric <= 0) {
-    throw new Error('Invalid trip id')
-  }
-  return numeric
 }
 
 function toDateOnlyOrNull(input?: Date | string | null): string | null {
@@ -185,49 +172,30 @@ function buildSummaryMetrics(
   }
 }
 
-async function ensureTripOwnership(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string,
-  tripId: number
-): Promise<void> {
-  const { data, error } = await supabase
-    .from('trips')
-    .select('id')
-    .eq('id', tripId)
-    .eq('user_id', userId)
-    .single()
-
-  if (error || !data) {
-    throw new Error('Trip not found')
-  }
-}
-
 async function getTripLinkRows(
   supabase: ReturnType<typeof createServerSupabaseClient>,
   userId: string,
-  tripId: number
+  tripId?: number
 ): Promise<TripTransactionLinkRow[]> {
-  const { data, error } = await supabase
+  let query = supabase
     .from('trip_transactions')
     .select('trip_id, transaction_id')
     .eq('user_id', userId)
-    .eq('trip_id', tripId)
+  if (tripId !== undefined) query = query.eq('trip_id', tripId)
 
+  const { data, error } = await query
   if (error) throw error
   return (data ?? []) as TripTransactionLinkRow[]
 }
 
-async function getAllTripLinkRows(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string
-): Promise<TripTransactionLinkRow[]> {
-  const { data, error } = await supabase
-    .from('trip_transactions')
-    .select('trip_id, transaction_id')
-    .eq('user_id', userId)
-
-  if (error) throw error
-  return (data ?? []) as TripTransactionLinkRow[]
+function classifyTripLinks(links: TripTransactionLinkRow[], tripId: number) {
+  const currentTripIds = new Set<number>()
+  const otherTripIds = new Set<number>()
+  for (const link of links) {
+    const ids = link.trip_id === tripId ? currentTripIds : otherTripIds
+    ids.add(link.transaction_id)
+  }
+  return { currentTripIds, otherTripIds }
 }
 
 async function getTransactionsByIds(
@@ -250,11 +218,10 @@ async function getTransactionsByIds(
   return mapped
 }
 
-export async function getTrips(): Promise<Trip[]> {
-  const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-  if (!userId) throw new Error('User not authenticated')
-
+async function getTrips(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  userId: string
+): Promise<Trip[]> {
   const { data, error } = await supabase
     .from('trips')
     .select('*')
@@ -313,7 +280,7 @@ export async function createTrip(input: TripInput): Promise<Trip> {
 
 export async function updateTrip(
   tripId: string | number,
-  input: TripUpdateInput
+  input: Partial<TripInput>
 ): Promise<Trip> {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
@@ -375,7 +342,7 @@ export async function getTripsWithMetrics(): Promise<TripWithMetrics[]> {
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
 
-  const trips = await getTrips()
+  const trips = await getTrips(supabase, userId)
   if (trips.length === 0) return []
 
   const tripIds = trips
@@ -428,27 +395,6 @@ export async function getTripsWithMetrics(): Promise<TripWithMetrics[]> {
       metrics: buildSummaryMetrics(trip, rows),
     }
   })
-}
-
-export async function getTripTransactions(
-  tripId: string | number
-): Promise<Transaction[]> {
-  const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-  if (!userId) throw new Error('User not authenticated')
-
-  const numericTripId = toNumericTripId(tripId)
-  await ensureTripOwnership(supabase, userId, numericTripId)
-
-  const links = await getTripLinkRows(supabase, userId, numericTripId)
-  const txIds = links.map((link) => link.transaction_id)
-  return getTransactionsByIds(supabase, userId, txIds)
-}
-
-export async function getTripMetrics(
-  tripId: string | number
-): Promise<TripMetrics> {
-  return (await getTripDetail(tripId)).metrics
 }
 
 /** One read bundle for detail + metrics; no cross-user or cross-request cache. */
@@ -515,7 +461,7 @@ export async function getTravelTransactionsForTrip(
   await ensureTripOwnership(supabase, userId, numericTripId)
 
   const [allLinks, outgoingTxs] = await Promise.all([
-    getAllTripLinkRows(supabase, userId),
+    getTripLinkRows(supabase, userId),
     (async () => {
       const { data, error } = await supabase
         .from('transactions')
@@ -529,25 +475,16 @@ export async function getTravelTransactionsForTrip(
     })(),
   ])
 
-  const associatedSet = new Set(
-    allLinks
-      .filter((link) => link.trip_id === numericTripId)
-      .map((link) => String(link.transaction_id))
-  )
-  const linkedToOtherTripSet = new Set(
-    allLinks
-      .filter((link) => link.trip_id !== numericTripId)
-      .map((link) => String(link.transaction_id))
-  )
+  const { currentTripIds, otherTripIds } = classifyTripLinks(allLinks, numericTripId)
 
   return outgoingTxs
     .filter((tx) => {
       if (!isTravelCategory(tx.category)) return false
-      return !tx.id || associatedSet.has(tx.id) || !linkedToOtherTripSet.has(tx.id)
+      return !tx.id || currentTripIds.has(Number(tx.id)) || !otherTripIds.has(Number(tx.id))
     })
     .map((tx) => ({
       transaction: tx,
-      associated: tx.id ? associatedSet.has(tx.id) : false,
+      associated: tx.id ? currentTripIds.has(Number(tx.id)) : false,
     }))
 }
 
@@ -590,22 +527,13 @@ export async function setTripTravelTransactions(
     if (linksError) throw linksError
 
     const linkRows = (existingLinks ?? []) as TripTransactionLinkRow[]
-    const linkedToCurrentTripSet = new Set(
-      linkRows
-        .filter((link) => link.trip_id === numericTripId)
-        .map((link) => Number(link.transaction_id))
-    )
-    const linkedToOtherTripSet = new Set(
-      linkRows
-        .filter((link) => link.trip_id !== numericTripId)
-        .map((link) => Number(link.transaction_id))
-    )
+    const { currentTripIds, otherTripIds } = classifyTripLinks(linkRows, numericTripId)
 
     allowedIds = (eligibleRows ?? [])
       .filter((row) => isTravelCategory(row.category))
       .filter((row) => {
         const id = Number(row.id)
-        return linkedToCurrentTripSet.has(id) || !linkedToOtherTripSet.has(id)
+        return currentTripIds.has(id) || !otherTripIds.has(id)
       })
       .map((row) => Number(row.id))
   }

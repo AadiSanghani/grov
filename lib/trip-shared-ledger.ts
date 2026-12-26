@@ -2,6 +2,7 @@
 
 import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
+import { ensureTripOwnership, toNumericTripId } from './trip-access'
 import {
   type TripImportBatch,
   type TripImportDraftTransaction,
@@ -9,8 +10,9 @@ import {
   type TripSharedLedgerSummary,
 } from './types'
 import { createTransaction } from './transactions'
-import { EXPENSE_REIMBURSEMENT_CATEGORY, parseLocalDate, toDateOnlyString } from './utils'
-import { parseSplitwiseCsv, type SplitwiseParsedRow } from './splitwise'
+import { parseLocalDate, toDateOnlyString } from './utils'
+import { parseTripCsv } from './splitwise'
+import { buildImportRows } from './trip-import-drafts'
 
 const MONEY_TOLERANCE = 0.005
 
@@ -39,32 +41,11 @@ interface TripSharedEntryRow {
   updated_at?: string | null
 }
 
-interface TripImportBatchRow {
-  id: number
-  user_id: string
-  trip_id: number
-  file_name: string
-  self_participant: string
-  currency: string | null
-  status: 'imported' | 'settled' | 'needs_review'
-  row_count: number
-  expense_count: number
-  payment_count: number
-  ignored_count: number
-  total_cost: number
-  total_self_share: number
-  total_self_net: number
-  created_at?: string | null
-  updated_at?: string | null
-}
-
-export interface ImportSplitwiseCsvInput {
+export interface ImportTripCsvInput {
   tripId: string
   fileName: string
   csvText: string
   selfParticipant: string
-  expenseAccountId: string
-  paymentAccountId: string
   categoryMap: Record<string, string>
   draftTransactions: TripImportDraftTransaction[]
 }
@@ -80,14 +61,6 @@ export interface CreateManualSharedExpenseInput {
   grovCategory: string
   accountId?: string | null
   notes?: string
-}
-
-function toNumericTripId(tripId: string | number): number {
-  const numeric = typeof tripId === 'number' ? tripId : Number(tripId)
-  if (!Number.isInteger(numeric) || numeric <= 0) {
-    throw new Error('Invalid trip id')
-  }
-  return numeric
 }
 
 function asStringArray(value: unknown): string[] {
@@ -132,71 +105,11 @@ function mapEntry(row: TripSharedEntryRow): TripSharedEntry {
   }
 }
 
-function mapBatch(row: TripImportBatchRow): TripImportBatch {
-  return {
-    id: String(row.id),
-    user_id: row.user_id,
-    trip_id: String(row.trip_id),
-    file_name: row.file_name,
-    self_participant: row.self_participant,
-    currency: row.currency,
-    status: row.status,
-    row_count: row.row_count,
-    expense_count: row.expense_count,
-    payment_count: row.payment_count,
-    ignored_count: row.ignored_count,
-    total_cost: Number(row.total_cost) || 0,
-    total_self_share: Number(row.total_self_share) || 0,
-    total_self_net: Number(row.total_self_net) || 0,
-    created_at: row.created_at ? new Date(row.created_at) : undefined,
-    updated_at: row.updated_at ? new Date(row.updated_at) : undefined,
-  }
-}
-
 function isMissingSharedLedgerTableError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const code = 'code' in error ? String((error as { code?: unknown }).code) : ''
   const message = 'message' in error ? String((error as { message?: unknown }).message) : ''
   return code === 'PGRST205' || message.includes('trip_shared_entries') || message.includes('trip_import_batches')
-}
-
-function emptySharedLedger(): {
-  entries: TripSharedEntry[]
-  batches: TripImportBatch[]
-  summary: TripSharedLedgerSummary
-} {
-  return {
-    entries: [],
-    batches: [],
-    summary: {
-      importedRows: 0,
-      expenseRows: 0,
-      paymentRows: 0,
-      ignoredRows: 0,
-      myTripSpend: 0,
-      paidByMe: 0,
-      paidByOthersForMe: 0,
-      reimbursements: 0,
-      netBalance: 0,
-      settled: false,
-      currency: null,
-    },
-  }
-}
-
-async function ensureTripOwnership(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string,
-  tripId: number
-) {
-  const { data, error } = await supabase
-    .from('trips')
-    .select('id')
-    .eq('id', tripId)
-    .eq('user_id', userId)
-    .single()
-
-  if (error || !data) throw new Error('Trip not found')
 }
 
 async function linkTripTransaction(
@@ -219,235 +132,21 @@ async function linkTripTransaction(
   if (error) throw error
 }
 
-async function createLedgerEntry(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string,
-  tripId: number,
-  row: SplitwiseParsedRow,
-  importBatchId: number | null,
-  postingStatus: 'posted' | 'ignored' | 'needs_review' = row.postingStatus
-): Promise<TripSharedEntryRow> {
-  const { data, error } = await supabase
-    .from('trip_shared_entries')
-    .insert({
-      user_id: userId,
-      trip_id: tripId,
-      import_batch_id: importBatchId,
-      source: 'import',
-      entry_kind: row.entryKind,
-      payment_direction: row.paymentDirection,
-      date: row.date,
-      description: row.description,
-      splitwise_category: row.splitwiseCategory,
-      grov_category: row.grovCategory,
-      total_cost: row.cost,
-      currency: row.currency,
-      self_net: row.selfNet,
-      self_share: row.selfShare,
-      payer_names: row.payerNames,
-      participant_amounts: row.participantAmounts,
-      raw_row: row.rawRow,
-      posting_status: postingStatus,
-    })
-    .select('*')
-    .single()
-
-  if (error || !data) throw error ?? new Error('Failed to create ledger entry')
-  return data as TripSharedEntryRow
-}
-
-async function postImportedRow(input: {
-  supabase: ReturnType<typeof createServerSupabaseClient>
-  userId: string
-  tripId: number
-  entry: TripSharedEntryRow
-  draft: TripImportDraftTransaction
-}) {
-  const { supabase, userId, tripId, entry, draft } = input
-  if (!draft.include) return
-
-  const entryId = String(entry.id)
-  const notes = draft.notes || 'Trip shared ledger import'
-  let transaction: { id?: string | number } | null = null
-
-  if (draft.kind === 'you_paid' || draft.kind === 'friend_paid') {
-    const personalShare = draft.spendingAmount ?? draft.amount
-    const transactionAmount = draft.kind === 'friend_paid' ? personalShare : draft.amount
-    transaction = await createTransaction({
-      transaction_type: 'outgoing',
-      amount: transactionAmount,
-      merchant: draft.merchant,
-      date: draft.date,
-      account_type_id: draft.affectsBalance ? draft.accountId : null,
-      category: draft.category,
-      notes,
-      spending_amount: personalShare,
-      affects_balance: draft.affectsBalance,
-      trip_id: String(tripId),
-      trip_entry_id: entryId,
-      source_type: 'trip_shared_expense',
-    })
-  } else if (draft.kind === 'payment') {
-    if (draft.transactionType === 'outgoing') {
-      transaction = await createTransaction({
-        transaction_type: 'outgoing',
-        amount: draft.amount,
-        merchant: draft.merchant,
-        date: draft.date,
-        account_type_id: draft.accountId,
-        category: draft.category || EXPENSE_REIMBURSEMENT_CATEGORY,
-        notes,
-        spending_amount: 0,
-        affects_balance: true,
-        trip_id: String(tripId),
-        trip_entry_id: entryId,
-        source_type: 'trip_settlement',
-      })
-    } else {
-      transaction = await createTransaction({
-        transaction_type: 'incoming',
-        incoming_subtype: draft.incomingSubtype ?? 'reimbursement',
-        amount: draft.amount,
-        merchant: draft.merchant,
-        date: draft.date,
-        account_type_id: draft.accountId,
-        category: draft.category || EXPENSE_REIMBURSEMENT_CATEGORY,
-        notes,
-        affects_balance: true,
-        trip_id: String(tripId),
-        trip_entry_id: entryId,
-        source_type: 'trip_settlement',
-      })
-    }
-  }
-
-  if (!transaction?.id) return
-
-  const { error } = await supabase
-    .from('trip_shared_entries')
-    .update({
-      transaction_id: Number(transaction.id),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', entry.id)
-    .eq('user_id', userId)
-  if (error) throw error
-
-  await linkTripTransaction(supabase, userId, tripId, transaction.id)
-}
-
-function validateDraft(draft: TripImportDraftTransaction) {
-  if (!draft.include) return
-  if (!draft.date || !/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) {
-    throw new Error(`Draft row ${draft.rowIndex} has an invalid date`)
-  }
-  if (!draft.merchant.trim()) {
-    throw new Error(`Draft row ${draft.rowIndex} is missing a merchant`)
-  }
-  if (!draft.category.trim()) {
-    throw new Error(`Draft row ${draft.rowIndex} is missing a category`)
-  }
-  if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
-    throw new Error(`Draft row ${draft.rowIndex} has an invalid amount`)
-  }
-  if (
-    draft.kind !== 'payment' &&
-    (typeof draft.spendingAmount !== 'number' ||
-      !Number.isFinite(draft.spendingAmount) ||
-      draft.spendingAmount <= 0)
-  ) {
-    throw new Error(`Draft row ${draft.rowIndex} has an invalid my share amount`)
-  }
-  if (draft.affectsBalance && !draft.accountId) {
-    throw new Error(`Draft row ${draft.rowIndex} is missing an account`)
-  }
-  if (
-    draft.transactionType === 'outgoing' &&
-    draft.spendingAmount != null &&
-    (draft.spendingAmount < 0 || draft.spendingAmount > draft.amount)
-  ) {
-    throw new Error(`Draft row ${draft.rowIndex} has an invalid my share amount`)
-  }
-}
-
-export async function importSplitwiseCsv(input: ImportSplitwiseCsvInput) {
+export async function importTripCsv(input: ImportTripCsvInput) {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
-
   const tripId = toNumericTripId(input.tripId)
-  await ensureTripOwnership(supabase, userId, tripId)
-
-  const parsed = parseSplitwiseCsv(input.csvText, {
+  const parsed = parseTripCsv(input.csvText, {
     selfParticipant: input.selfParticipant,
     categoryMap: input.categoryMap,
   })
-  const draftByRowIndex = new Map(
-    input.draftTransactions.map((draft) => [draft.rowIndex, draft])
-  )
-  for (const draft of input.draftTransactions) {
-    validateDraft(draft)
-  }
-
-  const currency = parsed.currencies.length === 1 ? parsed.currencies[0] : null
-  const status = parsed.summary.settled ? 'settled' : 'needs_review'
-
-  const { data: batch, error: batchError } = await supabase
-    .from('trip_import_batches')
-    .insert({
-      user_id: userId,
-      trip_id: tripId,
-      file_name: input.fileName,
-      self_participant: input.selfParticipant,
-      currency,
-      status,
-      row_count: parsed.summary.rowCount,
-      expense_count: parsed.summary.expenseCount,
-      payment_count: parsed.summary.paymentCount,
-      ignored_count: parsed.summary.ignoredCount,
-      total_cost: parsed.summary.totalCost,
-      total_self_share: parsed.summary.totalSelfShare,
-      total_self_net: parsed.summary.totalSelfNet,
-    })
-    .select('*')
-    .single()
-
-  if (batchError || !batch) throw batchError ?? new Error('Failed to create import batch')
-
-  let posted = 0
-  let ignored = 0
-  for (const row of parsed.rows) {
-    const draft = draftByRowIndex.get(row.rowIndex)
-    const postingStatus =
-      row.postingStatus === 'ignored' || !draft?.include ? 'ignored' : 'posted'
-    const entry = await createLedgerEntry(
-      supabase,
-      userId,
-      tripId,
-      row,
-      Number(batch.id),
-      postingStatus
-    )
-    if (postingStatus === 'ignored' || !draft) {
-      ignored += 1
-      continue
-    }
-    await postImportedRow({
-      supabase,
-      userId,
-      tripId,
-      entry,
-      draft,
-    })
-    posted += 1
-  }
-
-  return {
-    batch: mapBatch(batch as TripImportBatchRow),
-    summary: parsed.summary,
-    posted,
-    ignored,
-  }
+  const rows = buildImportRows(parsed, input.draftTransactions)
+  const { data, error } = await supabase.rpc('import_trip_csv', {
+    p_trip: tripId, p_file: input.fileName, p_self: input.selfParticipant, p_rows: rows,
+  })
+  if (error) throw new Error(error.message)
+  return Number(data)
 }
 
 export async function createManualSharedExpense(input: CreateManualSharedExpenseInput) {
@@ -486,14 +185,14 @@ export async function createManualSharedExpense(input: CreateManualSharedExpense
       self_share: input.myShare,
       payer_names: paidByMe ? ['Me'] : ['Friend'],
       participant_amounts: { Me: selfNet },
-      posting_status: input.myShare > MONEY_TOLERANCE ? 'posted' : 'ignored',
+      posting_status: paidByMe || input.myShare > MONEY_TOLERANCE ? 'posted' : 'ignored',
     })
     .select('*')
     .single()
 
   if (error || !entry) throw error ?? new Error('Failed to create shared expense')
 
-  if (input.myShare > MONEY_TOLERANCE) {
+  if (paidByMe || input.myShare > MONEY_TOLERANCE) {
     const transaction = await createTransaction({
       transaction_type: 'outgoing',
       amount: paidByMe ? input.totalCost : input.myShare,
@@ -543,7 +242,7 @@ export async function getTripSharedLedger(tripIdInput: string | number): Promise
       .order('created_at', { ascending: false }),
     supabase
       .from('trip_import_batches')
-      .select('*')
+      .select('id, file_name, self_participant, currency, status, row_count')
       .eq('user_id', userId)
       .eq('trip_id', tripId)
       .order('created_at', { ascending: false }),
@@ -554,24 +253,27 @@ export async function getTripSharedLedger(tripIdInput: string | number): Promise
       isMissingSharedLedgerTableError(entriesResult.error) ||
       isMissingSharedLedgerTableError(batchesResult.error)
     ) {
-      return emptySharedLedger()
+      return summarizeSharedLedger([], [])
     }
     throw entriesResult.error ?? batchesResult.error
   }
 
   const entries = ((entriesResult.data ?? []) as TripSharedEntryRow[]).map(mapEntry)
-  const batches = ((batchesResult.data ?? []) as TripImportBatchRow[]).map(mapBatch)
+  const batches = (batchesResult.data ?? []).map(row => ({ ...row, id: String(row.id) }))
+  return summarizeSharedLedger(entries, batches)
+}
+
+function summarizeSharedLedger(entries: TripSharedEntry[], batches: TripImportBatch[]) {
   const expenseEntries = entries.filter((entry) => entry.entry_kind === 'expense')
   const paymentEntries = entries.filter((entry) => entry.entry_kind === 'payment')
   const importedRows = entries.filter((entry) => entry.source === 'import').length
   const myTripSpend = expenseEntries.reduce((sum, entry) => sum + entry.self_share, 0)
   const paidByMe = expenseEntries
-    .filter((entry) => entry.self_net > MONEY_TOLERANCE)
-    .reduce((sum, entry) => sum + entry.total_cost, 0)
+    .reduce((sum, entry) => sum + entry.self_share + entry.self_net, 0)
   const paidByOthersForMe = expenseEntries
     .filter((entry) => entry.self_net < -MONEY_TOLERANCE)
     .reduce((sum, entry) => sum + entry.self_share, 0)
-  const reimbursements = paymentEntries.reduce((sum, entry) => sum + entry.self_share, 0)
+  const reimbursements = paymentEntries.filter(entry => entry.payment_direction === 'received').reduce((sum, entry) => sum + entry.self_share, 0)
   const netBalance = entries.reduce((sum, entry) => sum + entry.self_net, 0)
   const firstCurrency = entries[0]?.currency ?? batches[0]?.currency ?? null
 

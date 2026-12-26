@@ -17,8 +17,6 @@ export async function getBenchmarkSeriesCad(input: {
     allowFetch: false,
   })
 
-  if (history.length === 0) return []
-
   const values: { date: string; value: number }[] = []
   for (const point of history) {
     const fx = await input.fxToCadResolver(point.currency, point.date)
@@ -28,12 +26,5 @@ export async function getBenchmarkSeriesCad(input: {
     })
   }
 
-  const normalized = normalizeToBase100(values)
-  const normByDate = new Map(normalized.map((row) => [row.date, row.normalized]))
-
-  return values.map((row) => ({
-    date: row.date,
-    value_cad: row.value,
-    normalized: normByDate.get(row.date) ?? 0,
-  }))
+  return normalizeToBase100(values)
 }

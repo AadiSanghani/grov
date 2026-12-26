@@ -2,35 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { format } from "date-fns"
 import { Plus } from "lucide-react"
 
 import { PageLayout } from "@/components/page-layout"
 import { MetricStrip } from "@/components/metric-strip"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { formatTripDateRange } from "@/lib/trip-format"
+import { formatCurrency } from "@/lib/report-summary"
 import { getTripsWithMetrics, createTrip } from "@/lib/trips"
 import { type TripWithMetrics } from "@/lib/types"
 import { TripDialog } from "@/components/trip-dialog"
 import { cn } from "@/lib/utils"
-
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
-
-function formatDateRange(startDate?: Date | null, endDate?: Date | null): string {
-  if (!startDate && !endDate) return "No dates set"
-  if (startDate && endDate) {
-    return `${format(startDate, "MMM d, yyyy")} - ${format(endDate, "MMM d, yyyy")}`
-  }
-  if (startDate) return `Starts ${format(startDate, "MMM d, yyyy")}`
-  return `Ends ${format(endDate as Date, "MMM d, yyyy")}`
-}
 
 function statusBadgeClass(status: TripWithMetrics["status"]) {
   if (status === "planned") return "bg-card text-muted-foreground border-border"
@@ -131,7 +114,7 @@ export default function TripsPage() {
                     </span>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {formatDateRange(trip.start_date, trip.end_date)}
+                    {formatTripDateRange(trip.start_date, trip.end_date)}
                   </p>
                 </CardHeader>
                 <CardContent>

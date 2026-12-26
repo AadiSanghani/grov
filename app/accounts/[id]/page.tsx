@@ -3,63 +3,22 @@
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
-import { format, startOfMonth, startOfYear, subMonths } from "date-fns"
+import { format } from "date-fns"
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageLayout } from "@/components/page-layout"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { formatCurrency } from "@/lib/report-summary"
+import { AccountTimelinePicker, getAccountDateRange, getAccountTimeline } from "../account-timeline"
 import { getAccountGrowthHistory } from "@/lib/balances"
-import { getAccountById, getAccounts } from "@/lib/accounts"
+import { getAccountById, getAccounts, type Account } from "@/lib/accounts"
 import { getRecentTransactionsForAccount } from "@/lib/transactions"
 import type { AccountGrowthDataPoint, Transaction } from "@/lib/types"
 
-const TIMELINE_OPTIONS = [
-  { value: "month-to-date", label: "Month to Date" },
-  { value: "last-6-months", label: "Last 6 Months" },
-  { value: "year-to-date", label: "Year to Date" },
-  { value: "all-time", label: "All Time" },
-] as const
-
-interface AccountDetail {
-  id: string
-  account_name: string
-  account_type: string
-  account_subtype: string
-  account_balance: string
-}
-
-function getDateRange(timeline: string): { startDate: string; endDate: string; granularity: "daily" | "monthly" } {
-  const today = new Date()
-  const tomorrow = new Date(today)
-  tomorrow.setDate(tomorrow.getDate() + 1)
-  const endDate = format(tomorrow, "yyyy-MM-dd")
-
-  switch (timeline) {
-    case "month-to-date":
-      return { startDate: format(startOfMonth(today), "yyyy-MM-dd"), endDate, granularity: "daily" }
-    case "last-6-months":
-      return { startDate: format(subMonths(today, 6), "yyyy-MM-dd"), endDate, granularity: "monthly" }
-    case "year-to-date":
-      return { startDate: format(startOfYear(today), "yyyy-MM-dd"), endDate, granularity: "monthly" }
-    case "all-time":
-      return { startDate: "2020-01-01", endDate, granularity: "monthly" }
-    default:
-      return { startDate: format(startOfMonth(today), "yyyy-MM-dd"), endDate, granularity: "daily" }
-  }
-}
-
 export default function AccountDetailPage() {
-  const params = useParams<{ id: string }>()
-  const accountId = params?.id ?? ""
+  const { id: accountId } = useParams<{ id: string }>()
 
-  const [account, setAccount] = useState<AccountDetail | null>(null)
+  const [account, setAccount] = useState<Account | null>(null)
   const [allAccounts, setAllAccounts] = useState<Array<{ id?: number; account_name: string }>>([])
   const [growthTimeline, setGrowthTimeline] = useState<string>("month-to-date")
   const [growthData, setGrowthData] = useState<AccountGrowthDataPoint[]>([])
@@ -70,8 +29,6 @@ export default function AccountDetailPage() {
 
   useEffect(() => {
     const loadStaticData = async () => {
-      if (!accountId) return
-
       try {
         setLoading(true)
         setError(null)
@@ -82,13 +39,7 @@ export default function AccountDetailPage() {
           getAccounts(),
         ])
 
-        setAccount({
-          id: String(accountData.id),
-          account_name: accountData.account_name,
-          account_type: accountData.account_type,
-          account_subtype: accountData.account_subtype ?? "",
-          account_balance: accountData.account_balance,
-        })
+        setAccount(accountData)
         setRecentTransactions(transactions ?? [])
         setAllAccounts(accountsData ?? [])
       } catch (loadError) {
@@ -104,8 +55,6 @@ export default function AccountDetailPage() {
 
   useEffect(() => {
     const loadGrowthData = async () => {
-      if (!accountId) return
-
       try {
         setLoadingGrowth(true)
         const numericAccountId = Number(accountId)
@@ -114,7 +63,7 @@ export default function AccountDetailPage() {
           return
         }
 
-        const { startDate, endDate, granularity } = getDateRange(growthTimeline)
+        const { startDate, endDate, granularity } = getAccountDateRange(growthTimeline)
         const rows = await getAccountGrowthHistory(numericAccountId, startDate, endDate, granularity)
         setGrowthData(rows)
       } catch (growthError) {
@@ -128,7 +77,7 @@ export default function AccountDetailPage() {
     loadGrowthData()
   }, [accountId, growthTimeline])
 
-  const isMonthOnlyTimeline = ["last-6-months", "year-to-date", "all-time"].includes(growthTimeline)
+  const isMonthOnlyTimeline = getAccountTimeline(growthTimeline).granularity === "monthly"
 
   const growthChartData = useMemo(() => {
     return growthData.map((point) => {
@@ -167,13 +116,6 @@ export default function AccountDetailPage() {
 
   const growthChartColor = (growthSummary?.netGrowthAmount ?? 0) < 0 ? "var(--destructive)" : "var(--primary)"
 
-  const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: 2,
-    }).format(amount)
-
   const formatSignedCurrency = (amount: number) => `${amount >= 0 ? "+" : "-"}${formatCurrency(Math.abs(amount))}`
   const formatSignedPercent = (amount: number) => `${amount >= 0 ? "+" : ""}${amount.toFixed(2)}%`
 
@@ -208,6 +150,8 @@ export default function AccountDetailPage() {
     )
   }
 
+  const storedAccountId = String(account.id)
+
   return (
     <PageLayout title={account.account_name} description={`${account.account_type} • ${account.account_subtype || "No subtype"}`}>
       <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
@@ -231,18 +175,7 @@ export default function AccountDetailPage() {
             <CardTitle>Growth</CardTitle>
             <CardDescription>Growth from baseline for the selected timeline.</CardDescription>
           </div>
-          <Select value={growthTimeline} onValueChange={setGrowthTimeline}>
-            <SelectTrigger className="w-full sm:w-[180px]" aria-label="Select timeline range">
-              <SelectValue placeholder="Select timeline" />
-            </SelectTrigger>
-            <SelectContent>
-              {TIMELINE_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <AccountTimelinePicker value={growthTimeline} onValueChange={setGrowthTimeline} />
         </CardHeader>
         <CardContent className="space-y-6">
           {loadingGrowth ? (
@@ -341,8 +274,8 @@ export default function AccountDetailPage() {
           ) : (
             <div className="space-y-2">
               {recentTransactions.map((transaction) => {
-                const isFrom = transaction.account_type_id === account.id
-                const isTo = transaction.to_account_type_id === account.id
+                const isFrom = transaction.account_type_id === storedAccountId
+                const isTo = transaction.to_account_type_id === storedAccountId
                 const transferLabel =
                   transaction.transaction_type === "transfer"
                     ? `${accountNameById(transaction.account_type_id)} → ${accountNameById(transaction.to_account_type_id)}`

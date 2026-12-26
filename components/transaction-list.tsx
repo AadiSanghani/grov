@@ -27,7 +27,6 @@ import {
 } from "@/components/ui/dialog"
 
 type Density = "compact" | "balanced" | "comfortable"
-type AmountColorMode = "semantic-minimal" | "strict-semantic" | "monochrome"
 
 interface TransactionListProps {
   transactions: Transaction[]
@@ -35,8 +34,6 @@ interface TransactionListProps {
   categories: Category[]
   accounts?: Account[]
   density?: Density
-  amountColorMode?: AmountColorMode
-  showNotesPreview?: boolean
   pageSubtotals?: boolean
   onTransactionClick: (transaction: Transaction) => void
   onDuplicateTransaction: (transaction: Transaction) => void
@@ -51,7 +48,6 @@ interface GroupedTransactions {
   total: number
 }
 
-const ROW_AMOUNT_COLUMN_WIDTH = "w-[10.5rem]"
 const ACTION_COLUMN_WIDTH = "w-10"
 const ROW_GRID_TEMPLATE = "md:grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)_minmax(0,1fr)_10.5rem]"
 
@@ -70,21 +66,6 @@ function accountName(accounts: Account[], id: string | null | undefined) {
 function transactionAccountLabel(transaction: Transaction, accounts: Account[]) {
   if (transaction.affects_balance === false) return "Paid by friend"
   return accountName(accounts, transaction.account_type_id)
-}
-
-function getAmountTone(
-  mode: AmountColorMode,
-  type: Transaction["transaction_type"]
-) {
-  if (mode === "monochrome") return "text-foreground"
-
-  if (mode === "semantic-minimal") {
-    return type === "transfer" ? "text-muted-foreground" : "text-foreground"
-  }
-
-  if (type === "incoming") return "text-primary"
-  if (type === "outgoing") return "text-destructive"
-  return "text-muted-foreground"
 }
 
 function getSignedAmount(transaction: Transaction) {
@@ -124,8 +105,6 @@ export const TransactionList = React.memo(function TransactionList({
   categories,
   accounts = [],
   density = "balanced",
-  amountColorMode = "semantic-minimal",
-  showNotesPreview = true,
   pageSubtotals = false,
   onTransactionClick,
   onDuplicateTransaction,
@@ -209,17 +188,7 @@ export const TransactionList = React.memo(function TransactionList({
             <div className="flex items-center gap-2">
               <span
                 className={cn(
-                  "text-right text-sm font-semibold tabular-nums md:hidden",
-                  getDayNetClass(total)
-                )}
-              >
-                {pageSubtotals && <span className="block text-[10px] font-normal text-muted-foreground">Page subtotal</span>}
-                {total >= 0 ? "+" : "-"}${formatMoney(Math.abs(total))}
-              </span>
-              <span
-                className={cn(
-                  "hidden text-right text-sm font-semibold tabular-nums md:block",
-                  ROW_AMOUNT_COLUMN_WIDTH,
+                  "text-right text-sm font-semibold tabular-nums md:w-[10.5rem]",
                   getDayNetClass(total)
                 )}
               >
@@ -243,7 +212,7 @@ export const TransactionList = React.memo(function TransactionList({
                   ? `${accountName(accounts, transaction.account_type_id)} → ${accountName(accounts, transaction.to_account_type_id)}`
                   : null
               const amountData = getSignedAmount(transaction)
-              const amountTone = getAmountTone(amountColorMode, transaction.transaction_type)
+              const amountTone = isTransfer ? "text-muted-foreground" : "text-foreground"
               const txNotes = transaction.notes?.trim()
 
               return (
@@ -277,7 +246,7 @@ export const TransactionList = React.memo(function TransactionList({
                         )}
                       </div>
 
-                      {showNotesPreview && txNotes && (
+                      {txNotes && (
                         <p
                           className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground md:hidden"
                           title={txNotes}
@@ -305,21 +274,15 @@ export const TransactionList = React.memo(function TransactionList({
                     </div>
 
                     <div className="hidden min-w-0 md:block">
-                      {showNotesPreview ? (
-                        txNotes ? (
-                          <p
-                            className="flex items-center gap-1 text-sm text-muted-foreground"
-                            title={txNotes}
-                          >
-                            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span className="sr-only">Note</span>
-                            <span className="truncate">{txNotes}</span>
-                          </p>
-                        ) : (
-                          <span aria-hidden="true" />
-                        )
-                      ) : (
-                        <span aria-hidden="true" />
+                      {txNotes && (
+                        <p
+                          className="flex items-center gap-1 text-sm text-muted-foreground"
+                          title={txNotes}
+                        >
+                          <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="sr-only">Note</span>
+                          <span className="truncate">{txNotes}</span>
+                        </p>
                       )}
                     </div>
 

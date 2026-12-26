@@ -130,20 +130,6 @@ test('history paging propagates failures instead of returning partial or zero hi
   }, /Missing data/)
 })
 
-test('recent activity filters the authenticated user and limits in the database after deterministic ordering', async () => {
-  const calls = []
-  const query = {}
-  for (const method of ['from', 'select', 'eq', 'order', 'limit']) {
-    query[method] = (...args) => { calls.push([method, ...args]); return query }
-  }
-  recentTransactionsQuery(query, 'user-test')
-  assert.deepEqual(calls, [
-    ['from', 'transactions'], ['select', '*'], ['eq', 'user_id', 'user-test'],
-    ['order', 'date', { ascending: false, nullsFirst: false }], ['order', 'created_at', { ascending: false, nullsFirst: false }],
-    ['order', 'id', { ascending: false }], ['limit', 10],
-  ])
-})
-
 test('concurrent CAD valuations reuse same-date FX, preserve historical rates and isolate new requests', async () => {
   const calls = []
   const fetchRate = async (...args) => { calls.push(args); return 1.42 }
@@ -190,7 +176,11 @@ test('the real Supabase builder sends the bounded user-scoped recent activity qu
   const { error } = await recentTransactionsQuery(client, 'user-test')
   assert.equal(error, null)
   assert.equal(sentUrl.pathname, '/rest/v1/transactions')
-  assert.equal(sentUrl.searchParams.get('user_id'), 'eq.user-test')
-  assert.equal(sentUrl.searchParams.get('order'), 'date.desc.nullslast,created_at.desc.nullslast,id.desc')
-  assert.equal(sentUrl.searchParams.get('limit'), '10')
+  sentUrl.searchParams.sort()
+  assert.deepEqual([...sentUrl.searchParams], [
+    ['limit', '10'],
+    ['order', 'date.desc.nullslast,created_at.desc.nullslast,id.desc'],
+    ['select', '*'],
+    ['user_id', 'eq.user-test'],
+  ])
 })

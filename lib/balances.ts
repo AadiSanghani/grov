@@ -2,7 +2,7 @@
 
 import { createNetWorthSweep, type BalanceHistoryRow } from './net-worth-history'
 import { readPages } from './read-pages'
-import { createServerSupabaseClient } from '@/ssr/client'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { auth } from '@clerk/nextjs/server'
 import { eachDayOfInterval, eachMonthOfInterval, endOfMonth, format } from 'date-fns'
 import { AccountGrowthDataPoint, DailyBalance, NetWorthDataPoint } from './types'
@@ -85,7 +85,7 @@ export async function ensureDailyBalance(
   const supabase = createServerSupabaseClient()
   
   // Check if record already exists
-  const { data: existing, error: selectError } = await supabase
+  const { data: existing } = await supabase
     .from('account_daily_balances')
     .select('*')
     .eq('account_id', accountId)
@@ -144,7 +144,6 @@ export async function recordTransactionBalance(
   amount: number,
   accountCategory: 'asset' | 'liability'
 ): Promise<void> {
-  const supabase = createServerSupabaseClient()
   const { userId } = await auth()
   
   if (!userId) {
@@ -195,11 +194,7 @@ export async function getNetWorthHistory(
   granularity: 'daily' | 'monthly' = 'daily'
 ): Promise<NetWorthDataPoint[]> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-  
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
   
   // Include archived accounts: their historical balances still contribute.
   const accounts: Array<{ id: number; category: string }> = []
@@ -231,6 +226,17 @@ function roundTo2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100
 }
 
+function growthPoint(date: string, balance: number, firstBalance: number): AccountGrowthDataPoint {
+  const growthAmount = balance - firstBalance
+  const growthPct = firstBalance === 0 ? 0 : (growthAmount / Math.abs(firstBalance)) * 100
+  return {
+    date,
+    balance: roundTo2(balance),
+    growth_amount: roundTo2(growthAmount),
+    growth_pct: roundTo2(growthPct),
+  }
+}
+
 function getBalanceOnOrBeforeDate(
   history: Array<{ date: string; balance: number }>,
   targetDate: string
@@ -253,27 +259,25 @@ export async function getAccountGrowthHistory(
   granularity: 'daily' | 'monthly' = 'daily'
 ): Promise<AccountGrowthDataPoint[]> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
+  const userId = await requireUserId()
 
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
-
-  const balances: Array<{ date: string; balance_amount: number | string }> = []
-  for await (const page of readPages<{ date: string; balance_amount: number | string }>((after, limit) => {
+  const windowDays = (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000 + 1
+  const history: Array<{ date: string; balance: number }> = []
+  const pages = readPages<{ date: string; balance_amount: number | string }>((after, limit) => {
+    // One balance per account/date: the inclusive span covers all changes and the opening row.
+    const remaining = Number.isInteger(windowDays) ? Math.max(1, windowDays - history.length) : limit
     const query = supabase.from('account_daily_balances').select('date, balance_amount')
       .eq('user_id', userId).eq('account_id', accountId).lte('date', endDate)
-      .order('date', { ascending: true }).limit(limit)
-    return after ? query.gt('date', after.date) : query
-  })) {
-    balances.push(...page)
+      .order('date', { ascending: false }).limit(Math.min(limit, remaining))
+    return after ? query.lt('date', after.date) : query
+  })
+  readHistory: for await (const page of pages) {
+    for (const row of page) {
+      history.push({ date: row.date, balance: Number(row.balance_amount) })
+      if (row.date <= startDate) break readHistory
+    }
   }
-  if (balances.length === 0) return []
-
-  const history = balances.map((row) => ({
-    date: row.date,
-    balance: Number(row.balance_amount),
-  }))
+  history.reverse()
 
   const firstHistoryDate = history[0]?.date
   if (!firstHistoryDate) return []
@@ -297,18 +301,7 @@ export async function getAccountGrowthHistory(
 
     return effectiveDates.map((date) => {
       const balance = getBalanceOnOrBeforeDate(history, date) ?? firstBalance
-      const growthAmount = balance - firstBalance
-      const growthPct =
-        firstBalance === 0
-          ? 0
-          : (growthAmount / Math.abs(firstBalance)) * 100
-
-      return {
-        date,
-        balance: roundTo2(balance),
-        growth_amount: roundTo2(growthAmount),
-        growth_pct: roundTo2(growthPct),
-      }
+      return growthPoint(date, balance, firstBalance)
     })
   }
 
@@ -337,18 +330,7 @@ export async function getAccountGrowthHistory(
     const monthEndDate = format(endOfMonth(new Date(`${monthDate}T12:00:00.000Z`)), 'yyyy-MM-dd')
     const snapshotDate = monthEndDate > endDate ? endDate : monthEndDate
     const balance = getBalanceOnOrBeforeDate(history, snapshotDate) ?? firstBalance
-    const growthAmount = balance - firstBalance
-    const growthPct =
-      firstBalance === 0
-        ? 0
-        : (growthAmount / Math.abs(firstBalance)) * 100
-
-    return {
-      date: month,
-      balance: roundTo2(balance),
-      growth_amount: roundTo2(growthAmount),
-      growth_pct: roundTo2(growthPct),
-    }
+    return growthPoint(month, balance, firstBalance)
   })
 }
 
@@ -358,11 +340,7 @@ export async function getAccountGrowthHistory(
  */
 export async function backfillAccountBalances(accountId: number): Promise<void> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-  
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
   
   // Get account info
   const account = await getAccountById(accountId)
@@ -443,11 +421,7 @@ export async function backfillAccountBalances(accountId: number): Promise<void> 
  */
 export async function backfillAllBalances(): Promise<{ success: boolean; accountsProcessed: number; details: string[] }> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-  
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
   
   const details: string[] = []
   

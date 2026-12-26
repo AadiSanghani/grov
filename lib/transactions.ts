@@ -1,7 +1,6 @@
 'use server'
 
-import { createServerSupabaseClient } from '@/ssr/client'
-import { auth } from '@clerk/nextjs/server'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { recentTransactionsQuery } from './transaction-reads'
 import { Transaction } from './types'
 import { createDeductions, deleteDeductionsByTransactionId, getDeductionsByTransactionId } from './deductions'
@@ -51,12 +50,6 @@ function mapTransactionForClient(row: TransactionRow): Transaction {
     trip_entry_id: row.trip_entry_id != null ? String(row.trip_entry_id) : null,
     source_type: row.source_type ?? null,
   }
-}
-
-async function requireUserId() {
-  const { userId } = await auth()
-  if (!userId) throw new Error('User not authenticated')
-  return userId
 }
 
 export async function getTransactions() {

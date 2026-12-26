@@ -7,8 +7,9 @@ import { createFxToCadResolver } from '@/lib/investments/fx-resolver'
 import { getFxRate, getFxRateSeries } from '@/lib/investments/fx'
 import {
   getHistoricalSeriesForSecurity,
-  getQuoteSnapshotsForSecurities,
+  getCachedQuoteSnapshots,
 } from '@/lib/investments/market-data'
+import { makePositionKey, sortTransactionsAscending } from '@/lib/investments/positions'
 import { deriveHoldingsAndRealized } from '@/lib/investments/ledger'
 import { getInvestmentHoldingOverrides } from '@/lib/investments/holding-overrides'
 import { getInvestmentTransactions } from '@/lib/investments/transactions'
@@ -24,7 +25,9 @@ import type {
   PortfolioSeriesPoint,
 } from '@/lib/investments/types'
 import {
+  addDays,
   CAD_CURRENCY,
+  getDateInterval,
   normalizeToBase100,
   round2,
   toAllocationSlices,
@@ -33,12 +36,6 @@ import {
 
 function todayDate(): string {
   return format(new Date(), 'yyyy-MM-dd')
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00.000Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
 }
 
 function toRangeStartDate(range: InvestmentTimeRange, endDate: string): string {
@@ -58,16 +55,6 @@ function toRangeStartDate(range: InvestmentTimeRange, endDate: string): string {
   }
 }
 
-function getDateInterval(startDate: string, endDate: string): string[] {
-  const values: string[] = []
-  let cursor = startDate
-  while (cursor <= endDate) {
-    values.push(cursor)
-    cursor = addDays(cursor, 1)
-  }
-  return values
-}
-
 function buildSecurityMap(transactions: InvestmentTransaction[]): Map<string, InvestmentSecurity> {
   const map = new Map<string, InvestmentSecurity>()
   for (const tx of transactions) {
@@ -76,10 +63,6 @@ function buildSecurityMap(transactions: InvestmentTransaction[]): Map<string, In
     }
   }
   return map
-}
-
-function makePositionKey(accountTypeId: string, securityId: string): string {
-  return `${accountTypeId}:${securityId}`
 }
 
 function buildHoldingOverrideMap(overrides: InvestmentHoldingOverride[]): Map<string, InvestmentHoldingOverride> {
@@ -102,22 +85,6 @@ function addOverrideSecuritiesToMap(
       securityById.set(override.override_security.id, override.override_security)
     }
   }
-}
-
-function sortTransactionsAscending(transactions: InvestmentTransaction[]): InvestmentTransaction[] {
-  return [...transactions].sort((a, b) => {
-    if (a.trade_date !== b.trade_date) {
-      return a.trade_date < b.trade_date ? -1 : 1
-    }
-
-    const aCreated = Date.parse(a.created_at)
-    const bCreated = Date.parse(b.created_at)
-    if (aCreated !== bCreated) {
-      return aCreated - bCreated
-    }
-
-    return Number(a.id) - Number(b.id)
-  })
 }
 
 function buildHistoryLookupByDate(
@@ -204,7 +171,7 @@ async function buildPortfolioSeriesCad(input: {
   for (const date of dates) {
     const dayTransactions = txByDate.get(date) ?? []
     for (const tx of dayTransactions) {
-      const key = `${tx.account_type_id}:${tx.security_id}`
+      const key = makePositionKey(tx.account_type_id, tx.security_id)
       const current = positions.get(key) ?? {
         quantity: 0,
         lastTradePrice: tx.unit_price,
@@ -247,14 +214,7 @@ async function buildPortfolioSeriesCad(input: {
     })
   }
 
-  const normalized = normalizeToBase100(seriesValues)
-  const normalizedByDate = new Map(normalized.map((row) => [row.date, row.normalized]))
-
-  return seriesValues.map((row) => ({
-    date: row.date,
-    value_cad: row.value,
-    normalized: normalizedByDate.get(row.date) ?? 0,
-  }))
+  return normalizeToBase100(seriesValues)
 }
 
 function computeDayChangePct(totalValueCad: number, dayChangeCad: number): number {
@@ -313,10 +273,7 @@ function computeShareCountSlices(holdings: InvestmentDashboardData['holdings']) 
     .sort((a, b) => b.quantity - a.quantity)
 }
 
-export async function getInvestmentDashboardData(input?: {
-  range?: InvestmentTimeRange
-}): Promise<InvestmentDashboardData> {
-  const range = input?.range ?? '1Y'
+async function loadPortfolioData(range: InvestmentTimeRange) {
   const endDate = todayDate()
   const startDate = toRangeStartDate(range, endDate)
 
@@ -325,6 +282,55 @@ export async function getInvestmentDashboardData(input?: {
     getInvestmentTransactions(),
     getInvestmentHoldingOverrides(),
   ])
+
+  return { accounts, transactions, holdingOverrides, startDate, endDate }
+}
+
+async function loadValuationInputs(portfolio: Awaited<ReturnType<typeof loadPortfolioData>>) {
+  const { transactions, holdingOverrides, startDate, endDate } = portfolio
+  const securityById = buildSecurityMap(transactions)
+  addOverrideSecuritiesToMap(securityById, holdingOverrides)
+
+  const fxCurrencies = new Set<string>()
+  for (const security of securityById.values()) {
+    const currency = security.quote_currency.trim().toUpperCase()
+    if (currency !== CAD_CURRENCY) {
+      fxCurrencies.add(currency)
+    }
+  }
+  for (const tx of transactions) {
+    const currency = tx.trade_currency.trim().toUpperCase()
+    if (currency !== CAD_CURRENCY) {
+      fxCurrencies.add(currency)
+    }
+  }
+
+  const prefetchedFxByCurrency = new Map<string, Map<string, number>>()
+  const [quoteBySecurityId] = await Promise.all([
+    getCachedQuoteSnapshots(Array.from(securityById.keys())),
+    Promise.all(Array.from(fxCurrencies).map(async (currency) => {
+      const series = await getFxRateSeries(currency, 'CAD', startDate, endDate)
+      prefetchedFxByCurrency.set(currency, series)
+    })),
+  ])
+
+  const fxToCadResolver = createFxToCadResolver(prefetchedFxByCurrency, getFxRate)
+
+  return {
+    transactions,
+    securityById,
+    quoteBySecurityId,
+    holdingOverrideByPositionKey: buildHoldingOverrideMap(holdingOverrides),
+    fxToCadResolver,
+    valuationDate: endDate,
+  }
+}
+
+export async function getInvestmentDashboardData(input?: {
+  range?: InvestmentTimeRange
+}): Promise<InvestmentDashboardData> {
+  const portfolio = await loadPortfolioData(input?.range ?? '1Y')
+  const { accounts, transactions, startDate, endDate } = portfolio
 
   if (transactions.length === 0) {
     return {
@@ -341,9 +347,6 @@ export async function getInvestmentDashboardData(input?: {
       },
       holdings: [],
       realized_preview: [],
-      allocation_by_account: [],
-      allocation_by_currency: [],
-      allocation_by_security: [],
       portfolio_series: [],
       benchmark_series: [],
       transactions: [],
@@ -352,44 +355,10 @@ export async function getInvestmentDashboardData(input?: {
     }
   }
 
-  const securityById = buildSecurityMap(transactions)
-  addOverrideSecuritiesToMap(securityById, holdingOverrides)
-  const securities = Array.from(securityById.values())
-
-  const fxCurrencies = new Set<string>()
-  for (const security of securities) {
-    const currency = security.quote_currency.trim().toUpperCase()
-    if (currency !== CAD_CURRENCY) {
-      fxCurrencies.add(currency)
-    }
-  }
-  for (const tx of transactions) {
-    const currency = tx.trade_currency.trim().toUpperCase()
-    if (currency !== CAD_CURRENCY) {
-      fxCurrencies.add(currency)
-    }
-  }
-
-  const prefetchedFxByCurrency = new Map<string, Map<string, number>>()
-  const [quoteBySecurityId] = await Promise.all([
-    getQuoteSnapshotsForSecurities(securities, { allowFetch: false, forceRefresh: false }),
-    Promise.all(Array.from(fxCurrencies).map(async (currency) => {
-      const series = await getFxRateSeries(currency, 'CAD', startDate, endDate)
-      prefetchedFxByCurrency.set(currency, series)
-    })),
-  ])
-
-  const fxToCadResolver = createFxToCadResolver(prefetchedFxByCurrency, getFxRate)
-
+  const valuation = await loadValuationInputs(portfolio)
+  const { securityById, fxToCadResolver } = valuation
   const [derived, portfolioSeries, benchmarkSeriesRaw] = await Promise.all([
-    deriveHoldingsAndRealized({
-      transactions,
-      securityById,
-      quoteBySecurityId,
-      holdingOverrideByPositionKey: buildHoldingOverrideMap(holdingOverrides),
-      fxToCadResolver,
-      valuationDate: endDate,
-    }),
+    deriveHoldingsAndRealized(valuation),
     buildPortfolioSeriesCad({ transactions, securityById, startDate, endDate, fxToCadResolver }),
     getBenchmarkSeriesCad({ startDate, endDate, fxToCadResolver }),
   ])
@@ -403,27 +372,8 @@ export async function getInvestmentDashboardData(input?: {
       ? round2((totalUnrealizedCad / totalCostBasisCad) * 100)
       : 0
 
-  const allocationByAccount = new Map<string, number>()
-  const allocationByCurrency = new Map<string, number>()
-  const allocationBySecurity = new Map<string, number>()
-
   let asOf: string | null = null
   for (const holding of derived.holdings) {
-    allocationByAccount.set(
-      holding.account_name,
-      (allocationByAccount.get(holding.account_name) ?? 0) + holding.market_value_cad,
-    )
-
-    allocationByCurrency.set(
-      holding.current_price_currency,
-      (allocationByCurrency.get(holding.current_price_currency) ?? 0) + holding.market_value_cad,
-    )
-
-    allocationBySecurity.set(
-      holding.ticker,
-      (allocationBySecurity.get(holding.ticker) ?? 0) + holding.market_value_cad,
-    )
-
     if (holding.quote_as_of && (!asOf || holding.quote_as_of > asOf)) {
       asOf = holding.quote_as_of
     }
@@ -445,9 +395,6 @@ export async function getInvestmentDashboardData(input?: {
     },
     holdings: derived.holdings,
     realized_preview: derived.realizedRows.slice(0, 8),
-    allocation_by_account: toAllocationSlices(allocationByAccount),
-    allocation_by_currency: toAllocationSlices(allocationByCurrency),
-    allocation_by_security: toAllocationSlices(allocationBySecurity),
     portfolio_series: portfolioSeries,
     benchmark_series: benchmarkSeries,
     transactions: transactions.slice(0, 30),
@@ -459,29 +406,13 @@ export async function getInvestmentDashboardData(input?: {
 export async function getInvestmentAllocationData(input?: {
   range?: InvestmentTimeRange
 }): Promise<InvestmentAllocationData> {
-  const range = input?.range ?? '1Y'
-  const endDate = todayDate()
-  const startDate = toRangeStartDate(range, endDate)
-
-  const [accounts, transactions, holdingOverrides] = await Promise.all([
-    getInvestmentAccounts(),
-    getInvestmentTransactions(),
-    getInvestmentHoldingOverrides(),
-  ])
+  const portfolio = await loadPortfolioData(input?.range ?? '1Y')
+  const { accounts, transactions } = portfolio
 
   if (transactions.length === 0) {
     return {
       primary_currency: 'CAD',
       as_of: null,
-      summary: {
-        total_value_cad: 0,
-        total_cost_basis_cad: 0,
-        total_unrealized_pnl_cad: 0,
-        total_unrealized_pnl_pct: 0,
-        total_realized_pnl_cad: 0,
-        day_change_cad: 0,
-        day_change_pct: 0,
-      },
       holdings: [],
       allocation_by_account: [],
       allocation_by_currency: [],
@@ -492,52 +423,8 @@ export async function getInvestmentAllocationData(input?: {
     }
   }
 
-  const securityById = buildSecurityMap(transactions)
-  addOverrideSecuritiesToMap(securityById, holdingOverrides)
-  const securities = Array.from(securityById.values())
-
-  const fxCurrencies = new Set<string>()
-  for (const security of securities) {
-    const currency = security.quote_currency.trim().toUpperCase()
-    if (currency !== CAD_CURRENCY) {
-      fxCurrencies.add(currency)
-    }
-  }
-  for (const tx of transactions) {
-    const currency = tx.trade_currency.trim().toUpperCase()
-    if (currency !== CAD_CURRENCY) {
-      fxCurrencies.add(currency)
-    }
-  }
-
-  const prefetchedFxByCurrency = new Map<string, Map<string, number>>()
-  const [quoteBySecurityId] = await Promise.all([
-    getQuoteSnapshotsForSecurities(securities, { allowFetch: false, forceRefresh: false }),
-    Promise.all(Array.from(fxCurrencies).map(async (currency) => {
-      const series = await getFxRateSeries(currency, 'CAD', startDate, endDate)
-      prefetchedFxByCurrency.set(currency, series)
-    })),
-  ])
-
-  const fxToCadResolver = createFxToCadResolver(prefetchedFxByCurrency, getFxRate)
-
-  const derived = await deriveHoldingsAndRealized({
-    transactions,
-    securityById,
-    quoteBySecurityId,
-    holdingOverrideByPositionKey: buildHoldingOverrideMap(holdingOverrides),
-    fxToCadResolver,
-    valuationDate: endDate,
-  })
-
-  const totalValueCad = round2(derived.holdings.reduce((sum, row) => sum + row.market_value_cad, 0))
-  const totalCostBasisCad = round2(derived.holdings.reduce((sum, row) => sum + row.cost_basis_cad, 0))
-  const totalUnrealizedCad = round2(derived.holdings.reduce((sum, row) => sum + row.unrealized_pnl_cad, 0))
-  const dayChangeCad = round2(derived.holdings.reduce((sum, row) => sum + row.day_change_cad, 0))
-  const totalUnrealizedPct =
-    totalCostBasisCad > 0
-      ? round2((totalUnrealizedCad / totalCostBasisCad) * 100)
-      : 0
+  const valuation = await loadValuationInputs(portfolio)
+  const derived = await deriveHoldingsAndRealized(valuation)
 
   const allocationByAccount = new Map<string, number>()
   const allocationByCurrency = new Map<string, number>()
@@ -568,15 +455,6 @@ export async function getInvestmentAllocationData(input?: {
   return {
     primary_currency: 'CAD',
     as_of: asOf,
-    summary: {
-      total_value_cad: totalValueCad,
-      total_cost_basis_cad: totalCostBasisCad,
-      total_unrealized_pnl_cad: totalUnrealizedCad,
-      total_unrealized_pnl_pct: totalUnrealizedPct,
-      total_realized_pnl_cad: derived.totalRealizedCad,
-      day_change_cad: dayChangeCad,
-      day_change_pct: computeDayChangePct(totalValueCad, dayChangeCad),
-    },
     holdings: derived.holdings,
     allocation_by_account: toAllocationSlices(allocationByAccount),
     allocation_by_currency: toAllocationSlices(allocationByCurrency),
@@ -598,6 +476,13 @@ export async function getInvestmentRealizedData(input?: {
     startDate: input?.startDate ? toIsoDate(input.startDate) : undefined,
     endDate: input?.endDate ? toIsoDate(input.endDate) : undefined,
   })
+
+  if (!transactions.some((tx) => tx.transaction_type === 'SELL')) {
+    return {
+      rows: [],
+      totals: { proceeds_cad: 0, cost_basis_cad: 0, realized_pnl_cad: 0 },
+    }
+  }
 
   const securityById = buildSecurityMap(transactions)
 
