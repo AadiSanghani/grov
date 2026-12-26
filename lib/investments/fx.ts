@@ -292,7 +292,7 @@ export async function getFxRateSeries(
   ] = await Promise.all([
     supabase
       .from('investment_fx_rates_cache')
-      .select('base_currency, quote_currency, rate_date, rate')
+      .select('rate')
       .eq('base_currency', baseCurrency)
       .eq('quote_currency', quoteCurrency)
       .lt('rate_date', startDate)
@@ -301,7 +301,7 @@ export async function getFxRateSeries(
       .maybeSingle(),
     supabase
       .from('investment_fx_rates_cache')
-      .select('base_currency, quote_currency, rate_date, rate')
+      .select('rate_date, rate')
       .eq('base_currency', baseCurrency)
       .eq('quote_currency', quoteCurrency)
       .gte('rate_date', startDate)
@@ -313,11 +313,11 @@ export async function getFxRateSeries(
   if (rangeError) throw rangeError
 
   const exactRates = new Map<string, number>()
-  for (const row of (rangeRows as FxRateRow[] | null) ?? []) {
+  for (const row of rangeRows ?? []) {
     exactRates.set(row.rate_date, parseNumber(row.rate))
   }
 
-  let lastRate = priorRow ? parseNumber((priorRow as FxRateRow).rate) : null
+  let lastRate = priorRow ? parseNumber(priorRow.rate) : null
 
   if (lastRate == null && exactRates.size === 0) {
     const fallback = await getFxRate(baseCurrency, quoteCurrency, endDate, options)
@@ -328,7 +328,7 @@ export async function getFxRateSeries(
   }
 
   if (lastRate == null) {
-    lastRate = await getFxRate(baseCurrency, quoteCurrency, startDate, options)
+    lastRate = exactRates.get(startDate) ?? await getFxRate(baseCurrency, quoteCurrency, startDate, options)
   }
 
   for (const date of dates) {
