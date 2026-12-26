@@ -9,7 +9,6 @@ const nextConfig: NextConfig = {
       "@radix-ui/react-label",
       "@radix-ui/react-slot",
       "@radix-ui/react-tooltip",
-      "@radix-ui/react-separator",
     ],
   },
 };
