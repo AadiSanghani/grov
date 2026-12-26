@@ -144,7 +144,9 @@ export async function upsertInvestmentHoldingOverride(
 
   const userId = await requireUserId()
   await assertInvestmentAccountOwnership(input.account_type_id, userId)
-  await assertInvestmentAccountOwnership(input.override_account_type_id, userId)
+  if (input.override_account_type_id !== input.account_type_id) {
+    await assertInvestmentAccountOwnership(input.override_account_type_id, userId)
+  }
 
   const overrideSecurity = await getOrCreateSecurityByTicker({
     ticker: input.ticker,
