@@ -66,6 +66,13 @@ interface QuoteProviderResult {
 
 type SupabaseClientLike = SupabaseClient
 
+interface HistoryRange {
+  startDate: string
+  endDate: string
+  allowFetch?: boolean
+  supabaseClient?: SupabaseClientLike
+}
+
 const QUOTE_MAX_AGE_MINUTES = 4 * 60
 
 let yahooClientPromise: Promise<YahooFinanceClient> | null = null
@@ -369,12 +376,15 @@ export async function getQuoteSnapshotsForSecurities(
 
 export async function getHistoricalSeriesForSecurity(
   security: InvestmentSecurity,
-  input: {
-    startDate: string
-    endDate: string
-    allowFetch?: boolean
-    supabaseClient?: SupabaseClientLike
-  },
+  input: HistoryRange,
+): Promise<InvestmentHistoryPoint[]> {
+  return loadHistory(security, input, 'series')
+}
+
+async function loadHistory(
+  security: InvestmentSecurity,
+  input: HistoryRange,
+  purpose: 'series' | 'warm',
 ): Promise<InvestmentHistoryPoint[]> {
   const supabase = input.supabaseClient ?? createServerSupabaseClient()
   const startDate = toIsoDate(input.startDate)
@@ -426,6 +436,7 @@ export async function getHistoricalSeriesForSecurity(
 
       if (upsertError) throw upsertError
     }
+    if (purpose === 'warm') return cachedPoints
 
     const { data: mergedRows, error: mergedError } = await supabase
       .from('investment_history_cache')
@@ -465,27 +476,37 @@ export async function refreshHistoryForSecurity(
   return points.length
 }
 
+async function refreshQuoteForRecentHistory(
+  security: InvestmentSecurity,
+  supabaseClient?: SupabaseClientLike,
+) {
+  const quote = await refreshQuoteCacheForSecurity(security, { force: true, supabaseClient })
+  const today = localDateString(new Date())
+  const range = { startDate: addDays(today, -420), endDate: addDays(today, 1), supabaseClient }
+  return { quote, range }
+}
+
 export async function refreshQuoteAndRecentHistory(
   security: InvestmentSecurity,
   options?: {
     supabaseClient?: SupabaseClientLike
   },
 ): Promise<{ quoteUpdated: boolean; historyPoints: number }> {
-  const quote = await refreshQuoteCacheForSecurity(security, {
-    force: true,
-    supabaseClient: options?.supabaseClient,
-  })
-  const today = localDateString(new Date())
-  const historyPoints = await refreshHistoryForSecurity(security, {
-    startDate: addDays(today, -420),
-    endDate: addDays(today, 1),
-    supabaseClient: options?.supabaseClient,
-  })
+  const { quote, range } = await refreshQuoteForRecentHistory(security, options?.supabaseClient)
+  const historyPoints = await refreshHistoryForSecurity(security, range)
 
   return {
     quoteUpdated: Boolean(quote),
     historyPoints,
   }
+}
+
+export async function warmMarketCacheForSecurity(
+  security: InvestmentSecurity,
+  options?: { supabaseClient?: SupabaseClientLike },
+): Promise<void> {
+  const { range } = await refreshQuoteForRecentHistory(security, options?.supabaseClient)
+  await loadHistory(security, range, 'warm')
 }
 
 export async function warmInvestmentMarketCaches(
@@ -494,9 +515,5 @@ export async function warmInvestmentMarketCaches(
     supabaseClient?: SupabaseClientLike
   },
 ): Promise<void> {
-  await Promise.all(
-    securities.map(async (security) => {
-      await refreshQuoteAndRecentHistory(security, options)
-    }),
-  )
+  await Promise.all(securities.map((security) => warmMarketCacheForSecurity(security, options)))
 }
