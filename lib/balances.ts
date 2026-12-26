@@ -1,6 +1,5 @@
 'use server'
 
-import { createNetWorthSweep, type BalanceHistoryRow } from './net-worth-history'
 import { readPages } from './read-pages'
 import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { auth } from '@clerk/nextjs/server'
@@ -196,30 +195,14 @@ export async function getNetWorthHistory(
   const supabase = createServerSupabaseClient()
   const userId = await requireUserId()
   
-  // Include archived accounts: their historical balances still contribute.
-  const accounts: Array<{ id: number; category: string }> = []
-  for await (const page of readPages<{ id: number; category: string }>((after, limit) => {
-    const query = supabase.from('account_types').select('id, category')
-      .eq('user_id', userId).order('id', { ascending: true }).limit(limit)
-    return after ? query.gt('id', after.id) : query
-  })) {
-    accounts.push(...page)
-  }
-
-  const sweep = createNetWorthSweep(accounts, startDate, endDate, granularity)
-  // Process bounded pages on the server; only chart points reach the browser.
-  // account_id + date is unique, including when a date crosses a page boundary.
-  for await (const page of readPages<BalanceHistoryRow>((after, limit) => {
-    const query = supabase.from('account_daily_balances').select('date, balance_amount, account_id')
-      .eq('user_id', userId).lte('date', endDate)
-      .order('date', { ascending: true }).order('account_id', { ascending: true }).limit(limit)
-    return after
-      ? query.or(`date.gt.${after.date},and(date.eq.${after.date},account_id.gt.${after.account_id})`)
-      : query
-  })) {
-    sweep.push(page)
-  }
-  return sweep.finish()
+  const { data, error } = await supabase.rpc('get_net_worth_history', {
+    p_start: startDate,
+    p_end: endDate,
+    p_granularity: granularity,
+  })
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('Missing net worth history')
+  return data
 }
 
 function roundTo2(value: number): number {
