@@ -1,20 +1,17 @@
-import { cloneElement, type ReactElement, type ReactNode } from "react"
+import { cloneElement, type ReactElement } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest"
 import Home from "@/app/dashboard/page"
 import { SpendingCard, SpendingChangesCard } from "@/components/dashboard/spending-card"
 import type { SpendingSeriesResult } from "@/lib/spending"
 
-const navigation = vi.hoisted(() => ({ replace: vi.fn() }))
 const actions = vi.hoisted(() => ({ spending: vi.fn() }))
 vi.mock("@/lib/spending", () => ({ getSpendingSeries: actions.spending }))
-vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
 vi.mock("@/components/dashboard/net-worth-section", () => ({ DashboardNetWorthSection: () => <div data-testid="net-worth">Net worth</div> }))
 vi.mock("@/components/dashboard/recent-transactions-section", () => ({ DashboardRecentTransactionsSection: () => <div>Recent activity</div> }))
 vi.mock("next/navigation", () => ({
-  useRouter: () => navigation,
-  usePathname: () => "/",
-  useSearchParams: () => new URLSearchParams("netWorthRange=last_year"),
+  useRouter: () => ({ refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock("recharts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("recharts")>()
@@ -27,7 +24,6 @@ vi.mock("recharts", async (importOriginal) => {
 
 function spendingData(): SpendingSeriesResult {
   return {
-    rangeKey: "this_month_vs_last_month",
     current: {
       label: "November 2026", total: 120,
       points: [50, 50, 120].map((amount, index) => ({ date: `2026-11-0${index + 1}`, label: `Nov ${index + 1}`, amount })),
@@ -53,7 +49,7 @@ function SpendingCards({ data, loading }: { data: SpendingSeriesResult; loading?
 }
 
 beforeEach(() => {
-  navigation.replace.mockClear()
+  window.history.replaceState(null, "", "/dashboard")
   actions.spending.mockResolvedValue(spendingData())
 })
 
@@ -114,11 +110,26 @@ it("distinguishes unchanged categories from having no spending", () => {
   expect(screen.getByText("No category spending changes for this period.")).toBeInTheDocument()
 })
 
-it("preserves other dashboard filters when changing the spending comparison", () => {
-  render(<SpendingCard rangeKey="this_month_vs_last_month" data={spendingData()} />)
+it("reads a deep-linked range and replaces only that filter when the comparison changes", async () => {
+  const query = "?netWorthRange=ytd&tag=a&tag=b&spendingRange=this_month_vs_last_year&spendingRange=invalid"
+  window.history.replaceState(null, "", `/dashboard${query}#pace`)
+  const historyLength = window.history.length
+  const { rerender } = render(await Home({}))
+  await screen.findByRole("link", { name: /Food Delivery/ })
+  expect(actions.spending).toHaveBeenCalledWith("this_month_vs_last_year", expect.any(String))
+
   fireEvent.click(screen.getByLabelText("Select spending time range"))
   fireEvent.click(screen.getByRole("option", { name: "vs. 3-month average" }))
-  expect(navigation.replace).toHaveBeenCalledWith("/?netWorthRange=last_year&spendingRange=this_month_vs_last_3_months", { scroll: false })
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+    "/dashboard?netWorthRange=ytd&tag=a&tag=b&spendingRange=this_month_vs_last_3_months#pace",
+  )
+  expect(window.history.length).toBe(historyLength)
+
+  actions.spending.mockReturnValueOnce(new Promise(() => {}))
+  rerender(await Home({}))
+  expect(actions.spending).toHaveBeenLastCalledWith("this_month_vs_last_3_months", expect.any(String))
+  expect(screen.getByLabelText("Select spending time range")).toBeDisabled()
+  expect(screen.queryByRole("link", { name: /Food Delivery/ })).not.toBeInTheDocument()
 })
 
 it("keeps category changes outside the pace card", () => {

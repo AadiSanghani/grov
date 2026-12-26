@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -10,9 +10,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { InvestmentsRealizedTable } from '@/components/investments/realized-table'
 import { InvestmentsStateBlock } from '@/components/investments/state-block'
 import { formatCurrencyCad, formatSignedCad } from '@/components/investments/format'
+import { useInvestmentQuery } from '@/components/investments/use-investment-query'
 import { getInvestmentAccounts } from '@/lib/investments/accounts'
 import { getInvestmentRealizedData } from '@/lib/investments/portfolio'
-import type { InvestmentAccount, InvestmentRealizedData } from '@/lib/investments/types'
 
 function RealizedLoadingState() {
   return (
@@ -24,51 +24,22 @@ function RealizedLoadingState() {
 }
 
 export function InvestmentsRealizedShell() {
-  const [accounts, setAccounts] = useState<InvestmentAccount[]>([])
-  const [data, setData] = useState<InvestmentRealizedData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const requestId = useRef(0)
-  const [error, setError] = useState<string | null>(null)
-
   const [accountTypeId, setAccountTypeId] = useState<string>('all')
   const [ticker, setTicker] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
 
-  const loadData = useCallback(async () => {
-    const request = ++requestId.current
-    try {
-      setLoading(true)
-      setError(null)
-
-      const [accountsResult, realizedResult] = await Promise.all([
-        getInvestmentAccounts(),
-        getInvestmentRealizedData({
-          accountTypeId: accountTypeId === 'all' ? undefined : accountTypeId,
-          ticker: ticker.trim() ? ticker.trim().toUpperCase() : undefined,
-          startDate: startDate || undefined,
-          endDate: endDate || undefined,
-        }),
-      ])
-
-      if (request !== requestId.current) return false
-      setAccounts(accountsResult)
-      setData(realizedResult)
-      return true
-    } catch (loadError) {
-      if (request !== requestId.current) return false
-      console.error('Failed to load realized data:', loadError)
-      setError(loadError instanceof Error ? loadError.message : 'Failed to load realized data')
-      return false
-    } finally {
-      if (request === requestId.current) setLoading(false)
-    }
-  }, [accountTypeId, ticker, startDate, endDate])
-
-  useEffect(() => {
-    void loadData()
-    return () => { requestId.current += 1 }
-  }, [loadData])
+  const query = useCallback(() => Promise.all([
+    getInvestmentAccounts(),
+    getInvestmentRealizedData({
+      accountTypeId: accountTypeId === 'all' ? undefined : accountTypeId,
+      ticker: ticker.trim() ? ticker.trim().toUpperCase() : undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+    }),
+  ]), [accountTypeId, ticker, startDate, endDate])
+  const { data: result, loading, error, loadData } = useInvestmentQuery(query, 'Failed to load realized data')
+  const [accounts, data] = result ?? [[], null]
 
   const totals = useMemo(() => data?.totals, [data])
 

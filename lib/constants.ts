@@ -1,6 +1,6 @@
-import { DollarSign, TrendingUp, Home, Car, Award, ArrowUp, CreditCard, Building2, FileText, ArrowDown } from 'lucide-react';
+import { DollarSign, TrendingUp, Home, Car, Award, ArrowUp, CreditCard, Building2, FileText, ArrowDown, type LucideIcon } from 'lucide-react';
 
-export const accountIcons: { [key: string]: any } = {
+export const accountIcons: Record<string, LucideIcon> = {
   'Cash': DollarSign,
   'Investments': TrendingUp,
   'Real Estate': Home,

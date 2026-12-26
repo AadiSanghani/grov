@@ -1,47 +1,21 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { format } from "date-fns"
 
 import { getSpendingSeries, type SpendingRangeKey, type SpendingSeriesResult } from "@/lib/spending"
 import { SpendingCard, SpendingChangesCard } from "@/components/dashboard/spending-card"
+import { readRangeKey, SPENDING_RANGE_OPTIONS } from "./range-options"
 import { DashboardReadError } from "./read-error"
 
-type ResolvedSearchParams = Record<string, string | string[] | undefined>
-
-interface DashboardSpendingSectionProps {
-  searchParams?: ResolvedSearchParams
-}
-
 const EMPTY_DATA: SpendingSeriesResult = {
-  rangeKey: "this_month_vs_last_month",
   categoryChanges: [],
   current: { label: "", total: 0, points: [] },
 }
 
-function getRangeKeyFromSearchParams(
-  searchParams?: ResolvedSearchParams,
-): SpendingRangeKey {
-  const raw =
-    typeof searchParams?.spendingRange === "string"
-      ? searchParams.spendingRange
-      : Array.isArray(searchParams?.spendingRange)
-        ? searchParams?.spendingRange[0]
-        : undefined
-
-  if (
-    raw === "this_month_vs_last_month" ||
-    raw === "this_month_vs_last_year" ||
-    raw === "this_month_vs_last_3_months"
-  ) {
-    return raw
-  }
-
-  return "this_month_vs_last_month"
-}
-
-export function DashboardSpendingSection({ searchParams }: DashboardSpendingSectionProps) {
-  const rangeKey = getRangeKeyFromSearchParams(searchParams)
+export function DashboardSpendingSection() {
+  const rangeKey = readRangeKey(useSearchParams().get("spendingRange"), SPENDING_RANGE_OPTIONS)
   const [localDate, setLocalDate] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<{

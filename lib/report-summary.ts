@@ -1,7 +1,8 @@
 import { differenceInCalendarDays, eachDayOfInterval, eachMonthOfInterval, format, parseISO, subDays } from "date-fns"
 import type { AccountMap } from "@/components/mermaid-sankey"
+import type { Category } from "@/lib/categories"
 import type { Transaction } from "@/lib/types"
-import { getSpendingAmount, isIncomeForReporting, toLocalDateString } from "@/lib/utils"
+import { findCategoryByValue, getSpendingAmount, isIncomeForReporting, toLocalDateString } from "@/lib/utils"
 
 export const reportCurrency = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -9,6 +10,8 @@ export const reportCurrency = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
+
+export const formatCurrency = reportCurrency.format
 
 export function toReportAccountMap(accounts: readonly {
   id?: string | number | null
@@ -34,6 +37,33 @@ export function isReportIncome(transaction: Transaction, accountsMap: AccountMap
   if (!isIncomeForReporting(transaction)) return false
   const account = transaction.account_type_id != null ? accountsMap[transaction.account_type_id] : undefined
   return account?.accountType !== "Investments"
+}
+
+export function groupReportCategories(
+  transactions: Transaction[],
+  categories: Category[],
+  accountsMap: AccountMap,
+  kind: "spending" | "income",
+) {
+  const included = transactions.filter((transaction) => kind === "spending"
+    ? transaction.transaction_type === "outgoing"
+    : isReportIncome(transaction, accountsMap))
+  const grouped = new Map<string, { value: string; label: string; amount: number; count: number }>()
+  for (const transaction of included) {
+    const amount = kind === "spending" ? getSpendingAmount(transaction) : Number(transaction.amount) || 0
+    const current = grouped.get(transaction.category) ?? {
+      value: transaction.category,
+      label: findCategoryByValue(categories, transaction.category)?.label ?? transaction.category,
+      amount: 0,
+      count: 0,
+    }
+    current.amount += amount
+    current.count += 1
+    grouped.set(transaction.category, current)
+  }
+  const rows = [...grouped.values()]
+    .sort((left, right) => right.amount - left.amount)
+  return { included, rows }
 }
 
 export function summarizeReport(transactions: Transaction[], accountsMap: AccountMap) {
@@ -66,7 +96,6 @@ export function reportTrend(transactions: Transaction[], accountsMap: AccountMap
     buckets.set(key, { date: key, income: 0, spending: 0 })
   }
   for (const transaction of transactions) {
-    if (!isReportIncome(transaction, accountsMap) && transaction.transaction_type !== "outgoing") continue
     const transactionDate = toLocalDateString(transaction.date)
     const date = monthly ? `${transactionDate.slice(0, 7)}-01` : transactionDate
     const bucket = buckets.get(date)

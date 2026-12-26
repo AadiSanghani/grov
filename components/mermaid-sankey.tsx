@@ -5,22 +5,6 @@ import { Transaction, PayrollDeduction } from "@/lib/types"
 import { getSpendingAmount, isIncomeForReporting } from "@/lib/utils"
 import { isInsurancePayrollDeductionLabel, isTaxPayrollDeductionLabel } from "@/lib/payroll-deductions"
 
-/** Sanitize label for Mermaid sankey-beta (ASCII only; non-ASCII breaks the parser). */
-function sanitizeLabel(value: string): string {
-  return value
-    .replace(/\s+/g, " ")
-    .replace(/[^\x20-\x7E]/g, "")
-    .trim() || "Unnamed"
-}
-
-function escapeCsvValue(value: string): string {
-  const safe = sanitizeLabel(value)
-  if (safe.includes(",") || safe.includes('"') || safe.includes("\n")) {
-    return `"${safe.replace(/"/g, '""')}"`
-  }
-  return safe
-}
-
 export type AccountMap = Record<
   string,
   { name: string; category: "asset" | "liability"; accountType: string; accountSubtype: string }
@@ -49,7 +33,6 @@ interface SankeyDiagramNode {
   label: string
   column: SankeyColumn
   value: number
-  sortValue: number
 }
 
 interface SankeyDiagramLink {
@@ -82,22 +65,13 @@ interface LayoutLink extends SankeyDiagramLink {
 interface SankeyLayout {
   nodes: LayoutNode[]
   links: LayoutLink[]
-  scale: number
 }
 
 export interface SankeyBuildResult {
-  csv: string
   dynamicHeight: number
   isGrouped: boolean
-  cashDrawdownTotal: number
-  cashDrawdownToWealth: number
   diagram: SankeyDiagram
   excludedIncompleteTransfers: {
-    count: number
-    totalAmount: number
-    topDestinations: Array<{ destination: string; amount: number }>
-  }
-  excludedInternalTransfers: {
     count: number
     totalAmount: number
     topDestinations: Array<{ destination: string; amount: number }>
@@ -167,33 +141,10 @@ function addLink(links: SankeyDiagramLink[], source: string, target: string, amo
   links.push({ source, target, amount })
 }
 
-function makeEmptyResult(
-  isGrouped: boolean,
-  cashDrawdownTotal: number,
-  cashDrawdownToWealth: number,
-  excludedIncompleteTransfers: SankeyBuildResult["excludedIncompleteTransfers"],
-  excludedInternalTransfers: SankeyBuildResult["excludedInternalTransfers"],
-  excludedNonCashSpending: SankeyBuildResult["excludedNonCashSpending"]
-): SankeyBuildResult {
-  return {
-    csv: "",
-    dynamicHeight: MIN_SANKEY_HEIGHT,
-    isGrouped,
-    cashDrawdownTotal,
-    cashDrawdownToWealth,
-    diagram: { nodes: [], links: [] },
-    excludedIncompleteTransfers,
-    excludedInternalTransfers,
-    excludedNonCashSpending,
-  }
-}
-
-function formatSankeyAmount(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
+const formatSankeyAmount = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+}).format
 
 function getNodeColor(label: string, index: number): string {
   if (label === "Total Income") return "#f28e2b"
@@ -265,7 +216,7 @@ function buildLayout(diagram: SankeyDiagram, height: number): SankeyLayout {
   const useRankById = new Map(
     [...columns.use]
       .sort((a, b) => {
-        if (b.sortValue !== a.sortValue) return b.sortValue - a.sortValue
+        if (b.value !== a.value) return b.value - a.value
         return a.label.localeCompare(b.label)
       })
       .map((node, index) => [node.id, index])
@@ -282,7 +233,7 @@ function buildLayout(diagram: SankeyDiagram, height: number): SankeyLayout {
   const sortedDestinationNodes = columns.destination.sort((a, b) => {
     const parentRank = destinationParentRank(a) - destinationParentRank(b)
     if (parentRank !== 0) return parentRank
-    if (b.sortValue !== a.sortValue) return b.sortValue - a.sortValue
+    if (b.value !== a.value) return b.value - a.value
     return a.label.localeCompare(b.label)
   })
   let destinationY = TOP_PADDING
@@ -331,7 +282,7 @@ function buildLayout(diagram: SankeyDiagram, height: number): SankeyLayout {
   })
 
   const sourceNodes = columns.source.sort((a, b) => {
-    if (b.sortValue !== a.sortValue) return b.sortValue - a.sortValue
+    if (b.value !== a.value) return b.value - a.value
     return a.label.localeCompare(b.label)
   })
   let sourceY = TOP_PADDING
@@ -367,7 +318,6 @@ function buildLayout(diagram: SankeyDiagram, height: number): SankeyLayout {
   return {
     nodes: Array.from(nodeMap.values()),
     links: layoutLinks.sort((a, b) => a.width - b.width),
-    scale,
   }
 }
 
@@ -386,13 +336,10 @@ export function buildSankeyData(
   const cashSavingsNetChangeByAccount: Record<string, number> = {}
   let totalIncome = 0
   let totalInvestmentContributions = 0
-  let excludedInternalTransferCount = 0
-  let excludedInternalTransferTotal = 0
   let excludedIncompleteTransferCount = 0
   let excludedIncompleteTransferTotal = 0
   let excludedNonCashSpendingCount = 0
   let excludedNonCashSpendingTotal = 0
-  const excludedInternalTransferByDestination: Record<string, number> = {}
   const excludedIncompleteTransferByDestination: Record<string, number> = {}
 
   const isCashSavingsAccount = (account: AccountMap[string] | undefined) =>
@@ -499,10 +446,8 @@ export function buildSankeyData(
         return
       }
 
-      const shouldExcludeAsInternal = isCashToCash && !isToCashSavings
       const isSameAccountBucketTransfer =
         fromAccount.category === "asset" &&
-        toAccount.category === "asset" &&
         fromAccount.accountType === toAccount.accountType &&
         fromAccount.accountSubtype === toAccount.accountSubtype
 
@@ -510,12 +455,7 @@ export function buildSankeyData(
         return
       }
 
-      if (shouldExcludeAsInternal || isSameAccountBucketTransfer) {
-        const destinationLabel = normalizeAggregateLabel(`To ${toAccount.name}`)
-        excludedInternalTransferCount += 1
-        excludedInternalTransferTotal += amount
-        excludedInternalTransferByDestination[destinationLabel] =
-          (excludedInternalTransferByDestination[destinationLabel] || 0) + amount
+      if (isCashToCash || isSameAccountBucketTransfer) {
         return
       }
 
@@ -567,16 +507,15 @@ export function buildSankeyData(
   )
 
   const links: SankeyDiagramLink[] = []
-  const nodeValues = new Map<string, { label: string; column: SankeyColumn; value: number; sortValue: number }>()
-  const registerNode = (label: string, column: SankeyColumn, value: number, sortValue = value) => {
+  const nodeValues = new Map<string, Omit<SankeyDiagramNode, "id">>()
+  const registerNode = (label: string, column: SankeyColumn, value: number) => {
     if (value <= 0) return
     const current = nodeValues.get(label)
     if (!current) {
-      nodeValues.set(label, { label, column, value, sortValue })
+      nodeValues.set(label, { label, column, value })
       return
     }
     current.value = Math.max(current.value, value)
-    current.sortValue = Math.max(current.sortValue, sortValue)
   }
 
   groupedIncomeSources.entries.forEach(([sourceLabel, amount]) => {
@@ -584,12 +523,6 @@ export function buildSankeyData(
     addLink(links, sourceLabel, totalIncomeLabel, amount)
   })
 
-  const groupedAssetDestinations = groupTopEntries(
-    Object.entries(assetTransferByDestination),
-    TOP_OUTFLOWS,
-    "Other Investment & Savings Transfers"
-  )
-  const totalAssetWealthFunding = sumEntries(groupedAssetDestinations.entries)
   const spendingTotal = sumEntries(groupedCashOutflows.entries)
   const taxesTotal = sumEntries(groupedTaxOutflows.entries)
   const insuranceTotal = sumEntries(groupedInsuranceOutflows.entries)
@@ -598,11 +531,6 @@ export function buildSankeyData(
   const cashDrawdownTotal = Math.max(0, requestedOutflows - totalIncome - totalInvestmentContributions)
   const totalAvailableFunds = totalIncome + totalInvestmentContributions + cashDrawdownTotal
   const remainingIncome = Math.max(0, totalAvailableFunds - requestedOutflows)
-  const incomeAfterSpending = Math.max(
-    0,
-    totalIncome + totalInvestmentContributions - spendingTotal - taxesTotal - insuranceTotal
-  )
-  const cashDrawdownToWealth = Math.max(0, totalAssetWealthFunding - incomeAfterSpending)
   const savingsTotal = wealthDestinationTotal + remainingIncome
 
   if (cashDrawdownTotal > 0) {
@@ -616,58 +544,34 @@ export function buildSankeyData(
 
   registerNode(totalIncomeLabel, "income", totalAvailableFunds)
 
-  if (spendingTotal > 0) {
-    registerNode(spendingHubLabel, "use", spendingTotal)
-    addLink(links, totalIncomeLabel, spendingHubLabel, spendingTotal)
+  const registerHub = (label: string, total: number) => {
+    if (total > 0) {
+      registerNode(label, "use", total)
+      addLink(links, totalIncomeLabel, label, total)
+    }
   }
+  registerHub(spendingHubLabel, spendingTotal)
+  registerHub(taxesHubLabel, taxesTotal)
+  registerHub(insuranceHubLabel, insuranceTotal)
+  registerHub(savingsHubLabel, savingsTotal)
 
-  if (taxesTotal > 0) {
-    registerNode(taxesHubLabel, "use", taxesTotal)
-    addLink(links, totalIncomeLabel, taxesHubLabel, taxesTotal)
+  const registerDestinations = (hub: string, entries: SankeyEntry[]) => {
+    for (const [label, amount] of entries) {
+      registerNode(label, "destination", amount)
+      addLink(links, hub, label, amount)
+    }
   }
-
-  if (insuranceTotal > 0) {
-    registerNode(insuranceHubLabel, "use", insuranceTotal)
-    addLink(links, totalIncomeLabel, insuranceHubLabel, insuranceTotal)
-  }
-
-  if (savingsTotal > 0) {
-    registerNode(savingsHubLabel, "use", savingsTotal)
-    addLink(links, totalIncomeLabel, savingsHubLabel, savingsTotal)
-  }
-
-  groupedWealthDestinations.entries.forEach(([label, amount]) => {
-    registerNode(label, "destination", amount)
-    addLink(links, savingsHubLabel, label, amount)
-  })
-  groupedCashOutflows.entries.forEach(([label, amount]) => {
-    registerNode(label, "destination", amount)
-    addLink(links, spendingHubLabel, label, amount)
-  })
-  groupedTaxOutflows.entries.forEach(([label, amount]) => {
-    registerNode(label, "destination", amount)
-    addLink(links, taxesHubLabel, label, amount)
-  })
-  groupedInsuranceOutflows.entries.forEach(([label, amount]) => {
-    registerNode(label, "destination", amount)
-    addLink(links, insuranceHubLabel, label, amount)
-  })
+  registerDestinations(savingsHubLabel, groupedWealthDestinations.entries)
+  registerDestinations(spendingHubLabel, groupedCashOutflows.entries)
+  registerDestinations(taxesHubLabel, groupedTaxOutflows.entries)
+  registerDestinations(insuranceHubLabel, groupedInsuranceOutflows.entries)
 
   if (remainingIncome > 0) {
     registerNode(remainingSavingsLabel, "destination", remainingIncome)
     addLink(links, savingsHubLabel, remainingSavingsLabel, remainingIncome)
   }
 
-  const nodes: SankeyDiagramNode[] = Array.from(nodeValues.entries()).map(([id, node]) => ({
-    id,
-    label: node.label,
-    column: node.column,
-    value: node.value,
-    sortValue: node.sortValue,
-  }))
-  const csvLines = links.map((link) => {
-    return `${escapeCsvValue(link.source)}, ${escapeCsvValue(link.target)}, ${link.amount}`
-  })
+  const nodes = Array.from(nodeValues, ([id, node]) => ({ id, ...node }))
 
   const leftNodes =
     groupedIncomeSources.entries.length + (cashDrawdownTotal > 0 ? 1 : 0) + (totalInvestmentContributions > 0 ? 1 : 0)
@@ -680,11 +584,6 @@ export function buildSankeyData(
     MAX_SANKEY_HEIGHT
   )
   const isGrouped = groupedIncomeSources.grouped || groupedCashOutflows.grouped || groupedTaxOutflows.grouped || groupedInsuranceOutflows.grouped || groupedWealthDestinations.grouped
-  const excludedTopDestinations = Object.entries(excludedInternalTransferByDestination)
-    .filter(([, amount]) => amount > 0)
-    .sort(sortByAmountDesc)
-    .slice(0, 3)
-    .map(([destination, amount]) => ({ destination, amount }))
   const excludedIncompleteTopDestinations = Object.entries(excludedIncompleteTransferByDestination)
     .filter(([, amount]) => amount > 0)
     .sort(sortByAmountDesc)
@@ -695,59 +594,26 @@ export function buildSankeyData(
     totalAmount: excludedIncompleteTransferTotal,
     topDestinations: excludedIncompleteTopDestinations,
   }
-  const excludedInternalTransfers = {
-    count: excludedInternalTransferCount,
-    totalAmount: excludedInternalTransferTotal,
-    topDestinations: excludedTopDestinations,
-  }
   const excludedNonCashSpending = {
     count: excludedNonCashSpendingCount,
     totalAmount: excludedNonCashSpendingTotal,
   }
 
-  if (links.length === 0) {
-    return makeEmptyResult(
-      isGrouped,
-      cashDrawdownTotal,
-      cashDrawdownToWealth,
-      excludedIncompleteTransfers,
-      excludedInternalTransfers,
-      excludedNonCashSpending
-    )
-  }
-
   return {
-    csv: `sankey-beta\n${csvLines.join("\n")}`,
     dynamicHeight,
     isGrouped,
-    cashDrawdownTotal,
-    cashDrawdownToWealth,
     diagram: { nodes, links },
     excludedIncompleteTransfers,
-    excludedInternalTransfers,
     excludedNonCashSpending,
   }
 }
 
 interface MermaidSankeyProps {
-  transactions: Transaction[]
-  accountsMap?: AccountMap
-  deductionsMap?: DeductionsMap
-  buildResult?: SankeyBuildResult
+  buildResult: SankeyBuildResult
   className?: string
 }
 
-export function MermaidSankey({
-  transactions,
-  accountsMap,
-  deductionsMap,
-  buildResult,
-  className,
-}: MermaidSankeyProps) {
-  const sankeyData = useMemo(
-    () => buildResult ?? buildSankeyData(transactions, accountsMap, deductionsMap),
-    [buildResult, transactions, accountsMap, deductionsMap]
-  )
+export function MermaidSankey({ buildResult: sankeyData, className }: MermaidSankeyProps) {
   const layout = useMemo(
     () => buildLayout(sankeyData.diagram, sankeyData.dynamicHeight),
     [sankeyData.diagram, sankeyData.dynamicHeight]

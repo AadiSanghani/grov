@@ -1,10 +1,10 @@
+export const quantityFormatter = new Intl.NumberFormat('en-CA', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 6,
+})
+
 export function formatCurrencyCad(amount: number): string {
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency',
-    currency: 'CAD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
+  return formatCurrency(amount, 'CAD')
 }
 
 export function formatCurrency(amount: number, currency: string): string {
@@ -21,8 +21,7 @@ export function formatPercent(value: number): string {
 }
 
 export function formatSignedCad(amount: number): string {
-  const formatted = formatCurrencyCad(Math.abs(amount))
-  return `${amount >= 0 ? '+' : '-'}${formatted}`
+  return formatSignedCurrency(amount, 'CAD')
 }
 
 export function formatSignedCurrency(amount: number, currency: string): string {

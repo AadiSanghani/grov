@@ -4,12 +4,12 @@ import { useMemo, useState } from 'react'
 import { ArrowUpDown, Pencil } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { formatCurrency, formatPercent, formatSignedCurrency } from '@/components/investments/format'
+import { formatCurrency, formatPercent, formatSignedCurrency, quantityFormatter } from '@/components/investments/format'
 import type { DerivedHolding } from '@/lib/investments/types'
 
 interface HoldingsTableProps {
   holdings: DerivedHolding[]
-  onEditHolding?: (holding: DerivedHolding) => void
+  onEditHolding: (holding: DerivedHolding) => void
 }
 
 type SortKey =
@@ -24,52 +24,14 @@ type SortKey =
 
 type SortDirection = 'asc' | 'desc'
 
-const sharesFormatter = new Intl.NumberFormat('en-CA', {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 6,
-})
-
 function sortRows(rows: DerivedHolding[], key: SortKey, direction: SortDirection): DerivedHolding[] {
   const factor = direction === 'asc' ? 1 : -1
 
   return [...rows].sort((a, b) => {
-    let comparison = 0
-
-    switch (key) {
-      case 'ticker':
-        comparison = a.ticker.localeCompare(b.ticker)
-        break
-      case 'quantity':
-        comparison = a.quantity - b.quantity
-        break
-      case 'avg_cost':
-        comparison = a.avg_cost - b.avg_cost
-        break
-      case 'current_price':
-        comparison = a.current_price - b.current_price
-        break
-      case 'market_value':
-        comparison = a.market_value - b.market_value
-        break
-      case 'unrealized_pnl':
-        comparison = a.unrealized_pnl - b.unrealized_pnl
-        break
-      case 'allocation_pct':
-        comparison = a.allocation_pct - b.allocation_pct
-        break
-      case 'account_name':
-        comparison = a.account_name.localeCompare(b.account_name)
-        break
-      default:
-        comparison = 0
-        break
-    }
-
-    if (comparison !== 0) {
-      return comparison * factor
-    }
-
-    return a.ticker.localeCompare(b.ticker) * factor
+    const comparison = key === 'ticker' || key === 'account_name'
+      ? a[key].localeCompare(b[key])
+      : a[key] - b[key]
+    return (comparison === 0 ? a.ticker.localeCompare(b.ticker) : comparison) * factor
   })
 }
 
@@ -145,9 +107,7 @@ export function InvestmentsHoldingsTable({ holdings, onEditHolding }: HoldingsTa
               <HeaderCell title="Unrealized" sortKey="unrealized_pnl" currentSort={sortKey} direction={direction} onSort={onSort} align="right" />
               <HeaderCell title="Allocation" sortKey="allocation_pct" currentSort={sortKey} direction={direction} onSort={onSort} align="right" />
               <HeaderCell title="Account" sortKey="account_name" currentSort={sortKey} direction={direction} onSort={onSort} />
-              {onEditHolding ? (
-                <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Actions</th>
-              ) : null}
+              <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -161,7 +121,7 @@ export function InvestmentsHoldingsTable({ holdings, onEditHolding }: HoldingsTa
                     <div className="font-medium">{holding.ticker}</div>
                     <div className="text-xs text-muted-foreground">{holding.security_name ?? 'Unknown security'}</div>
                   </td>
-                  <td className="px-3 py-3 text-right tabular-nums">{sharesFormatter.format(holding.quantity)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums">{quantityFormatter.format(holding.quantity)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(holding.avg_cost, holdingCurrency)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">
                     {formatCurrency(holding.current_price, holdingCurrency)}
@@ -175,19 +135,17 @@ export function InvestmentsHoldingsTable({ holdings, onEditHolding }: HoldingsTa
                   <td className="px-3 py-3">
                     <span className="text-sm">{holding.account_name}</span>
                   </td>
-                  {onEditHolding ? (
-                    <td className="px-3 py-3 text-right">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => onEditHolding(holding)}
-                        aria-label={`Edit ${holding.ticker} holding`}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    </td>
-                  ) : null}
+                  <td className="px-3 py-3 text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => onEditHolding(holding)}
+                      aria-label={`Edit ${holding.ticker} holding`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  </td>
                 </tr>
               )
             })}

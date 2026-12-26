@@ -1,8 +1,6 @@
-import type { AllocationSlice, BenchmarkSeriesPoint, PortfolioSeriesPoint } from "@/lib/investments/types"
+import type { AllocationSlice, PortfolioSeriesPoint } from "@/lib/investments/types"
 
 export const CAD_CURRENCY = "CAD"
-export const USD_CURRENCY = "USD"
-export const SP500_SYMBOL = "^GSPC"
 
 export function round2(value: number): number {
   return Math.round(value * 100) / 100
@@ -13,6 +11,22 @@ export function toIsoDate(input: Date | string): string {
     return input.toISOString().slice(0, 10)
   }
   return input.slice(0, 10)
+}
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00.000Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+export function getDateInterval(startDate: string, endDate: string): string[] {
+  const values: string[] = []
+  let cursor = startDate
+  while (cursor <= endDate) {
+    values.push(cursor)
+    cursor = addDays(cursor, 1)
+  }
+  return values
 }
 
 export function normalizeCurrency(value: string | null | undefined): string {
@@ -62,43 +76,13 @@ export function toAllocationSlices(source: Map<string, number>): AllocationSlice
     .sort((a, b) => b.value_cad - a.value_cad)
 }
 
-export function normalizeToBase100(values: { date: string; value: number }[]): { date: string; normalized: number }[] {
+export function normalizeToBase100(values: { date: string; value: number }[]): PortfolioSeriesPoint[] {
   const firstPositive = values.find((row) => row.value > 0)
   const base = firstPositive?.value ?? values[0]?.value ?? 0
 
-  if (base <= 0) {
-    return values.map((row) => ({ date: row.date, normalized: 0 }))
-  }
-
   return values.map((row) => ({
     date: row.date,
-    normalized: round2((row.value / base) * 100),
+    value_cad: row.value,
+    normalized: base <= 0 ? 0 : round2((row.value / base) * 100),
   }))
-}
-
-export function mergeNormalizedSeries(
-  portfolio: PortfolioSeriesPoint[],
-  benchmark: BenchmarkSeriesPoint[],
-): Array<{ date: string; portfolio: number; benchmark: number }> {
-  const byDate = new Map<string, { portfolio?: number; benchmark?: number }>()
-
-  for (const row of portfolio) {
-    const existing = byDate.get(row.date) ?? {}
-    existing.portfolio = row.normalized
-    byDate.set(row.date, existing)
-  }
-
-  for (const row of benchmark) {
-    const existing = byDate.get(row.date) ?? {}
-    existing.benchmark = row.normalized
-    byDate.set(row.date, existing)
-  }
-
-  return Array.from(byDate.entries())
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([date, value]) => ({
-      date,
-      portfolio: value.portfolio ?? 0,
-      benchmark: value.benchmark ?? 0,
-    }))
 }

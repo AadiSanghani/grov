@@ -4,9 +4,7 @@ import { useState } from "react"
 import dynamic from "next/dynamic"
 import { format, parseISO } from "date-fns"
 import { CalendarIcon } from "lucide-react"
-import type { DateRange } from "react-day-picker"
 import { ReportsProvider, TIMELINE_OPTIONS, useReportsContext } from "./context"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -29,36 +27,20 @@ function ReportsDateSelect() {
     endDate,
   } = useReportsContext()
 
-  const [date, setDate] = useState<DateRange | undefined>(() =>
-    customStartDate && customEndDate
-      ? {
-          from: parseISO(customStartDate),
-          to: parseISO(customEndDate),
-        }
-      : customStartDate
-        ? { from: parseISO(customStartDate), to: undefined }
-        : undefined
-  )
+  const [date, setDate] = useState<{ from: Date; to?: Date }>(() => ({
+    from: parseISO(customStartDate),
+    to: parseISO(customEndDate),
+  }))
 
-  const applyRange = (range: DateRange) => {
-    if (!range.from || !range.to) return
-
+  const applyRange = (range: { from: Date; to: Date }) => {
     setDate(range)
     setCustomDateRange(format(range.from, "yyyy-MM-dd"), format(range.to, "yyyy-MM-dd"))
-    if (timeline !== "custom") {
-      setTimeline("custom")
-    }
   }
 
   const handleDayClick = (day: Date, _modifiers: unknown, event: React.MouseEvent) => {
     // A double click always begins a fresh range. The first click still retains
     // the familiar single-click behaviour of expanding the existing range.
     if (event.detail >= 2) {
-      setDate({ from: day, to: undefined })
-      return
-    }
-
-    if (!date?.from) {
       setDate({ from: day, to: undefined })
       return
     }
@@ -99,35 +81,22 @@ function ReportsDateSelect() {
             <Button
               variant="outline"
               id="date-picker-range"
-              className={cn(
-                "h-9 justify-start px-2.5 font-normal text-sm min-w-[220px]",
-                !date?.from && "text-muted-foreground"
-              )}
+              className="h-9 justify-start px-2.5 font-normal text-sm min-w-[220px]"
             >
               <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
-              {date?.from ? (
-                date.to ? (
-                  <>
-                    {format(date.from, "LLL dd, y")} -{" "}
-                    {format(date.to, "LLL dd, y")}
-                  </>
-                ) : (
-                  format(date.from, "LLL dd, y")
-                )
-              ) : (
-                <span>Pick a date</span>
-              )}
+              {format(date.from, "LLL dd, y")}
+              {date.to && ` - ${format(date.to, "LLL dd, y")}`}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto p-0" align="end">
             <div className="border-b px-3 py-2 text-sm text-muted-foreground" aria-live="polite">
-              {date?.from && !date.to
+              {!date.to
                 ? "Now choose the end date."
                 : "Click to expand the range. Double-click a day to start a new range."}
             </div>
             <Calendar
               mode="range"
-              defaultMonth={date?.from}
+              defaultMonth={date.from}
               selected={date}
               onDayClick={handleDayClick}
               numberOfMonths={2}

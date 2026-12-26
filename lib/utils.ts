@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { Category, CategoryGroup, CategoryItem } from "./categories"
+import { LIABILITY_TYPES } from "./account-types"
 import { Transaction } from "./types"
 
 export const EXPENSE_REIMBURSEMENT_CATEGORY = "expense-reimbursement"
@@ -99,12 +100,7 @@ export function categoryNameToValue(name: string): string {
   return name.toLowerCase().replace(/\s+/g, '-')
 }
 
-/**
- * Groups categories by their group_name and formats them for UI components
- * Compatible with the old hardcoded category structure
- */
 export function formatCategoriesForUI(categories: Category[]): CategoryGroup[] {
-  // Group categories by group_name
   const grouped = categories.reduce((acc, category) => {
     const groupName = category.group_name
     if (!acc[groupName]) {
@@ -118,7 +114,6 @@ export function formatCategoriesForUI(categories: Category[]): CategoryGroup[] {
     return acc
   }, {} as Record<string, CategoryItem[]>)
 
-  // Convert to array format
   return Object.entries(grouped).map(([group, items]) => ({
     group,
     items,
@@ -154,17 +149,8 @@ export function getSpendingAmount(t: Transaction): number {
   return t.amount
 }
 
-// Account type classification
-const ASSET_TYPES = ['Cash', 'Investments', 'Real Estate', 'Valuables', 'Other Assets']
-const LIABILITY_TYPES = ['Credit Card', 'Mortgage', 'Loans', 'Vehicles', 'Other Liabilities']
-
-/**
- * Determine if an account type is an asset or liability
- */
 export function getCategoryFromAccountType(accountType: string): 'asset' | 'liability' {
-  if (ASSET_TYPES.includes(accountType)) return 'asset'
   if (LIABILITY_TYPES.includes(accountType)) return 'liability'
-  // Default to asset if unknown
   return 'asset'
 }
 

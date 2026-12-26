@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import Link from 'next/link'
 
@@ -10,8 +10,9 @@ import { Button } from '@/components/ui/button'
 import { InvestmentsAllocationBreakdown } from '@/components/investments/allocation-breakdown'
 import { InvestmentsStateBlock } from '@/components/investments/state-block'
 import { formatCurrencyCad, formatPercent } from '@/components/investments/format'
+import { useInvestmentQuery } from '@/components/investments/use-investment-query'
 import { getInvestmentAllocationData } from '@/lib/investments/portfolio'
-import type { AllocationSlice, InvestmentAllocationData, ShareCountSlice } from '@/lib/investments/types'
+import type { AllocationSlice, ShareCountSlice } from '@/lib/investments/types'
 
 const PIE_COLORS = [
   '#22577A',
@@ -29,7 +30,6 @@ interface PieDatum {
   label: string
   pct: number
   valueLabel: string
-  rawValue: number
 }
 
 interface SecurityAllocationRow {
@@ -47,7 +47,6 @@ function toAllocationPieData(rows: AllocationSlice[]): PieDatum[] {
     label: row.label,
     pct: row.pct,
     valueLabel: formatCurrencyCad(row.value_cad),
-    rawValue: row.value_cad,
   }))
 }
 
@@ -56,7 +55,6 @@ function toSharePieData(rows: ShareCountSlice[]): PieDatum[] {
     label: row.label,
     pct: row.pct,
     valueLabel: `${row.quantity.toLocaleString('en-CA')} shares`,
-    rawValue: row.quantity,
   }))
 }
 
@@ -140,35 +138,12 @@ function AllocationPieCard({ title, subtitle, rows }: { title: string; subtitle:
   )
 }
 
+function queryAllocation() {
+  return getInvestmentAllocationData({ range: '1Y' })
+}
+
 export function InvestmentsAllocationShell() {
-  const [data, setData] = useState<InvestmentAllocationData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const requestId = useRef(0)
-  const [error, setError] = useState<string | null>(null)
-
-  const loadData = useCallback(async () => {
-    const request = ++requestId.current
-    try {
-      setLoading(true)
-      setError(null)
-      const result = await getInvestmentAllocationData({ range: '1Y' })
-      if (request !== requestId.current) return false
-      setData(result)
-      return true
-    } catch (loadError) {
-      if (request !== requestId.current) return false
-      console.error('Failed to load allocation data:', loadError)
-      setError(loadError instanceof Error ? loadError.message : 'Failed to load allocation data')
-      return false
-    } finally {
-      if (request === requestId.current) setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void loadData()
-    return () => { requestId.current += 1 }
-  }, [loadData])
+  const { data, loading, error, loadData } = useInvestmentQuery(queryAllocation, 'Failed to load allocation data')
 
   const accountPie = useMemo(() => toAllocationPieData(data?.allocation_by_account ?? []), [data])
   const currencyPie = useMemo(() => toAllocationPieData(data?.allocation_by_currency ?? []), [data])

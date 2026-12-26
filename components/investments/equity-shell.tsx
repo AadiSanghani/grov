@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -13,18 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { createEquityGrant, deleteEquityGrant, getEquityGrants, updateEquityGrant } from '@/lib/investments/equity'
 import type { EquityGrant } from '@/lib/investments/types'
 
-interface GrantFormState {
-  company_name: string
-  grant_name: string
-  symbol: string
-  total_shares: string
-  vested_shares: string
-  unvested_shares: string
-  grant_date: string
-  notes: string
-}
-
-function getInitialGrantForm(grant?: EquityGrant | null): GrantFormState {
+function getInitialGrantForm(grant?: EquityGrant | null) {
   return {
     company_name: grant?.company_name ?? '',
     grant_name: grant?.grant_name ?? '',
@@ -54,7 +43,7 @@ export function InvestmentsEquityShell() {
   const [editingGrant, setEditingGrant] = useState<EquityGrant | null>(null)
   const [deletingGrant, setDeletingGrant] = useState<EquityGrant | null>(null)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState<GrantFormState>(getInitialGrantForm())
+  const [form, setForm] = useState(() => getInitialGrantForm())
 
   const loadGrants = useCallback(async () => {
     try {
@@ -92,13 +81,13 @@ export function InvestmentsEquityShell() {
     setDialogOpen(true)
   }
 
-  const openEditDialog = (grant: EquityGrant) => {
+  const openEditDialog = useCallback((grant: EquityGrant) => {
     setEditingGrant(grant)
     setForm(getInitialGrantForm(grant))
     setDialogOpen(true)
-  }
+  }, [])
 
-  const updateField = <K extends keyof GrantFormState>(key: K, value: GrantFormState[K]) => {
+  const updateField = (key: keyof typeof form, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
@@ -202,55 +191,7 @@ export function InvestmentsEquityShell() {
         </CardContent>
       </Card>
 
-      <div className="rounded-lg border bg-card overflow-x-auto">
-        <table className="w-full min-w-[860px] border-collapse">
-          <thead>
-            <tr className="border-b bg-muted/40">
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Company</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Grant</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Symbol</th>
-              <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Total</th>
-              <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Vested</th>
-              <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Unvested</th>
-              <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Grant date</th>
-              <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {grants.length === 0 ? (
-              <tr>
-                <td className="px-3 py-8 text-center text-sm text-muted-foreground" colSpan={8}>
-                  No equity grants yet. Add your first grant to start tracking vested/unvested shares.
-                </td>
-              </tr>
-            ) : (
-              grants.map((grant) => (
-                <tr key={grant.id} className="border-b last:border-0">
-                  <td className="px-3 py-3">{grant.company_name}</td>
-                  <td className="px-3 py-3">{grant.grant_name}</td>
-                  <td className="px-3 py-3">{grant.symbol ?? '—'}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{grant.total_shares.toLocaleString('en-CA')}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{grant.vested_shares.toLocaleString('en-CA')}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{grant.unvested_shares.toLocaleString('en-CA')}</td>
-                  <td className="px-3 py-3">{grant.grant_date ?? '—'}</td>
-                  <td className="px-3 py-3">
-                    <div className="flex justify-end gap-1">
-                      <Button type="button" variant="ghost" size="icon" onClick={() => openEditDialog(grant)}>
-                        <Pencil className="h-4 w-4" />
-                        <span className="sr-only">Edit</span>
-                      </Button>
-                      <Button type="button" variant="ghost" size="icon" onClick={() => setDeletingGrant(grant)}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                        <span className="sr-only">Delete</span>
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <GrantTable grants={grants} onEdit={openEditDialog} onDelete={setDeletingGrant} />
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
@@ -323,3 +264,61 @@ export function InvestmentsEquityShell() {
     </div>
   )
 }
+
+const GrantTable = memo(function GrantTable({ grants, onEdit, onDelete }: {
+  grants: EquityGrant[]
+  onEdit: (grant: EquityGrant) => void
+  onDelete: (grant: EquityGrant) => void
+}) {
+  return (
+    <div className="rounded-lg border bg-card overflow-x-auto">
+      <table className="w-full min-w-[860px] border-collapse">
+        <thead>
+          <tr className="border-b bg-muted/40">
+            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Company</th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Grant</th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Symbol</th>
+            <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Total</th>
+            <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Vested</th>
+            <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Unvested</th>
+            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Grant date</th>
+            <th className="px-3 py-2 text-right text-xs font-medium text-muted-foreground">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {grants.length === 0 ? (
+            <tr>
+              <td className="px-3 py-8 text-center text-sm text-muted-foreground" colSpan={8}>
+                No equity grants yet. Add your first grant to start tracking vested/unvested shares.
+              </td>
+            </tr>
+          ) : (
+            grants.map((grant) => (
+              <tr key={grant.id} className="border-b last:border-0">
+                <td className="px-3 py-3">{grant.company_name}</td>
+                <td className="px-3 py-3">{grant.grant_name}</td>
+                <td className="px-3 py-3">{grant.symbol ?? '—'}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{grant.total_shares.toLocaleString('en-CA')}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{grant.vested_shares.toLocaleString('en-CA')}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{grant.unvested_shares.toLocaleString('en-CA')}</td>
+                <td className="px-3 py-3">{grant.grant_date ?? '—'}</td>
+                <td className="px-3 py-3">
+                  <div className="flex justify-end gap-1">
+                    <Button type="button" variant="ghost" size="icon" onClick={() => onEdit(grant)}>
+                      <Pencil className="h-4 w-4" />
+                      <span className="sr-only">Edit</span>
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" onClick={() => onDelete(grant)}>
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                      <span className="sr-only">Delete</span>
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  )
+})

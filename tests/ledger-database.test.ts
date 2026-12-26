@@ -52,6 +52,7 @@ beforeAll(async () => {
       (2002, 'user-a', 'incoming', 99, 'Refund', '2026-10-15', 1, 'expense-reimbursement', null, null, '2026-10-15'),
       (2003, 'user-a', 'transfer', 1000, 'Transfer', '2026-10-15', 1, 'transfer', null, null, '2026-10-15'),
       (2004, 'user-a', 'outgoing', 100, 'Dinner', '2026-10-15', null, 'Dining Out', 25, null, '2026-10-15'),
+      (2005, 'user-a', 'incoming', 75, 'Work refund', '2026-10-15', 1, 'food', null, 'reimbursement', '2026-10-15'),
       (3000, 'user-b', 'incoming', 99999, 'Private', '2026-10-15', 1, 'paychecks', null, 'income', '2026-10-15');
   `)
   await database.exec(await readFile(new URL("../supabase/migrations/20261031192259_transaction_ledger_pagination.sql", import.meta.url), "utf8"))
@@ -65,7 +66,7 @@ describe("indexed transaction ledger database", () => {
     const first = await ledger()
     const second = await ledger({}, 2)
     expect(first.transactions).toHaveLength(50)
-    expect(first.totalCount).toBe(1041)
+    expect(first.totalCount).toBe(1042)
     expect(first.summary).toMatchObject({ totalIncome: 200, totalSpending: 2099, net: -1899 })
     expect(second.summary).toEqual(first.summary)
     expect(new Set([...first.transactions, ...second.transactions].map(row => row.id)).size).toBe(100)
@@ -76,9 +77,9 @@ describe("indexed transaction ledger database", () => {
     for (let page = 1; page <= 21; page++) {
       identifiers.push(...(await ledger({}, page)).transactions.map(row => row.id))
     }
-    expect(identifiers).toHaveLength(1041)
-    expect(new Set(identifiers).size).toBe(1041)
-    expect(identifiers.slice(0, 4)).toEqual([2004, 2003, 2002, 2001])
+    expect(identifiers).toHaveLength(1042)
+    expect(new Set(identifiers).size).toBe(1042)
+    expect(identifiers.slice(0, 5)).toEqual([2005, 2004, 2003, 2002, 2001])
   })
 
   it("combines assigned and unassigned accounts, category aliases, dates and amounts", async () => {
@@ -86,6 +87,7 @@ describe("indexed transaction ledger database", () => {
     expect(result.totalCount).toBe(1038)
     expect(result.summary.totalSpending).toBe(2099)
     expect((await ledger({ accounts: ["__unassigned__"], min: 100 })).transactions.map(row => row.id)).toEqual([2004])
+    expect((await ledger({ accounts: ["2", "__unassigned__"], min: 100 })).transactions.map(row => row.id)).toEqual([2004])
     expect((await ledger({ accounts: ["invalid", "999999999999999999"] })).totalCount).toBe(0)
   })
 

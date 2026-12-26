@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
+import DashboardLoadingState from '@/app/investments/loading'
 import { InvestmentsHoldingsTable } from '@/components/investments/holdings-table'
 import { InvestmentsPerformanceChart } from '@/components/investments/performance-chart'
 import { InvestmentsRealizedTable } from '@/components/investments/realized-table'
@@ -19,35 +19,13 @@ import { InvestmentsRecentTransactions } from '@/components/investments/recent-t
 import { InvestmentsStateBlock } from '@/components/investments/state-block'
 import { InvestmentsSummaryCards } from '@/components/investments/summary-cards'
 import { InvestmentsTradeDialog } from '@/components/investments/trade-dialog'
-import { upsertInvestmentHoldingOverrideAction } from '@/lib/investments/actions'
+import { useInvestmentQuery } from '@/components/investments/use-investment-query'
+import { upsertInvestmentHoldingOverride } from '@/lib/investments/holding-overrides'
 import { deleteInvestmentTransaction } from '@/lib/investments/transactions'
 import { getInvestmentDashboardData } from '@/lib/investments/portfolio'
-import type { DerivedHolding, InvestmentDashboardData, InvestmentTimeRange, InvestmentTransaction } from '@/lib/investments/types'
+import type { DerivedHolding, InvestmentTimeRange, InvestmentTransaction } from '@/lib/investments/types'
 
-function DashboardLoadingState() {
-  return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-      </div>
-      <Skeleton className="h-[360px]" />
-      <Skeleton className="h-[420px]" />
-    </div>
-  )
-}
-
-interface HoldingOverrideFormState {
-  account_type_id: string
-  ticker: string
-  quantity: string
-  avg_cost: string
-  currency: string
-}
-
-function buildHoldingOverrideForm(holding: DerivedHolding): HoldingOverrideFormState {
+function buildHoldingOverrideForm(holding: DerivedHolding) {
   return {
     account_type_id: holding.account_type_id,
     ticker: holding.ticker,
@@ -60,45 +38,21 @@ function buildHoldingOverrideForm(holding: DerivedHolding): HoldingOverrideFormS
 export function InvestmentsDashboardShell() {
   const [range, setRange] = useState<InvestmentTimeRange>('1Y')
   const currentRange = useRef(range)
-  const [data, setData] = useState<InvestmentDashboardData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const requestId = useRef(0)
-  const [error, setError] = useState<string | null>(null)
+  const query = useCallback((selectedRange: InvestmentTimeRange = range) => (
+    getInvestmentDashboardData({ range: selectedRange })
+  ), [range])
+  const { data, loading, error, loadData } = useInvestmentQuery(
+    query,
+    'Failed to load investment dashboard data',
+    'Failed to load investments dashboard',
+  )
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isTradeDialogOpen, setIsTradeDialogOpen] = useState(false)
   const [editingTransaction, setEditingTransaction] = useState<InvestmentTransaction | null>(null)
   const [editingHolding, setEditingHolding] = useState<DerivedHolding | null>(null)
-  const [holdingForm, setHoldingForm] = useState<HoldingOverrideFormState | null>(null)
+  const [holdingForm, setHoldingForm] = useState<ReturnType<typeof buildHoldingOverrideForm> | null>(null)
   const [isSavingHolding, setIsSavingHolding] = useState(false)
   const [deletingTransaction, setDeletingTransaction] = useState<InvestmentTransaction | null>(null)
-
-  const loadData = useCallback(async (selectedRange: InvestmentTimeRange) => {
-    const request = ++requestId.current
-    try {
-      setLoading(true)
-      setError(null)
-      const nextData = await getInvestmentDashboardData({ range: selectedRange })
-      if (request !== requestId.current) return false
-      setData(nextData)
-      return true
-    } catch (loadError) {
-      if (request !== requestId.current) return false
-      console.error('Failed to load investments dashboard:', loadError)
-      setError(loadError instanceof Error ? loadError.message : 'Failed to load investment dashboard data')
-      return false
-    } finally {
-      if (request === requestId.current) setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    currentRange.current = range
-    void loadData(range)
-    return () => { requestId.current += 1 }
-  }, [range, loadData])
-
-  const hasInvestmentAccount = useMemo(() => (data?.accounts.length ?? 0) > 0, [data])
-  const investmentAccountOptions = useMemo(() => data?.accounts ?? [], [data])
 
   const openAddTrade = () => {
     setEditingTransaction(null)
@@ -128,16 +82,7 @@ export function InvestmentsDashboardShell() {
   const handleManualRefresh = async () => {
     try {
       setIsRefreshing(true)
-      const response = await fetch('/api/investments/refresh', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          slot: 'manual',
-          force: true,
-        }),
-      })
+      const response = await fetch('/api/investments/refresh', { method: 'POST' })
 
       const result = (await response.json()) as {
         status?: string
@@ -202,7 +147,7 @@ export function InvestmentsDashboardShell() {
 
     try {
       setIsSavingHolding(true)
-      await upsertInvestmentHoldingOverrideAction({
+      await upsertInvestmentHoldingOverride({
         account_type_id: editingHolding.original_account_type_id,
         security_id: editingHolding.original_security_id,
         override_account_type_id: holdingForm.account_type_id,
@@ -258,7 +203,7 @@ export function InvestmentsDashboardShell() {
     </div>
   )
 
-  if (!hasInvestmentAccount) {
+  if (data.accounts.length === 0) {
     return (
       <InvestmentsStateBlock
         title="Create an investment account first"
@@ -271,15 +216,29 @@ export function InvestmentsDashboardShell() {
     )
   }
 
+  const refreshButton = (
+    <Button variant="outline" onClick={handleManualRefresh} disabled={isRefreshing}>
+      <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+      Refresh market data
+    </Button>
+  )
+
+  const tradeDialog = (
+    <InvestmentsTradeDialog
+      open={isTradeDialogOpen}
+      onOpenChange={setIsTradeDialogOpen}
+      accounts={data.accounts}
+      transaction={editingTransaction}
+      onSaved={refreshFromServer}
+    />
+  )
+
   if (!data.has_data) {
     return (
       <>
         {refreshStatus}
         <div className="flex items-center justify-end">
-          <Button variant="outline" onClick={handleManualRefresh} disabled={isRefreshing}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            Refresh market data
-          </Button>
+          {refreshButton}
         </div>
         <InvestmentsStateBlock
           title="Track your first investment"
@@ -287,13 +246,7 @@ export function InvestmentsDashboardShell() {
           actionLabel="Add first trade"
           onAction={openAddTrade}
         />
-        <InvestmentsTradeDialog
-          open={isTradeDialogOpen}
-          onOpenChange={setIsTradeDialogOpen}
-          accounts={data.accounts}
-          transaction={editingTransaction}
-          onSaved={refreshFromServer}
-        />
+        {tradeDialog}
       </>
     )
   }
@@ -306,10 +259,7 @@ export function InvestmentsDashboardShell() {
           {data.as_of ? `Quotes as of ${new Date(data.as_of).toLocaleString()}` : 'Using cached market data'}
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={handleManualRefresh} disabled={isRefreshing}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            Refresh market data
-          </Button>
+          {refreshButton}
           <Button onClick={openAddTrade}>Add trade</Button>
         </div>
       </div>
@@ -356,13 +306,7 @@ export function InvestmentsDashboardShell() {
         />
       </div>
 
-      <InvestmentsTradeDialog
-        open={isTradeDialogOpen}
-        onOpenChange={setIsTradeDialogOpen}
-        accounts={data.accounts}
-        transaction={editingTransaction}
-        onSaved={refreshFromServer}
-      />
+      {tradeDialog}
 
       <Dialog open={Boolean(deletingTransaction)} onOpenChange={(open) => !open && setDeletingTransaction(null)}>
         <DialogContent>
@@ -397,7 +341,7 @@ export function InvestmentsDashboardShell() {
                     <SelectValue placeholder="Account" />
                   </SelectTrigger>
                   <SelectContent>
-                    {investmentAccountOptions.map((account) => (
+                    {data.accounts.map((account) => (
                       <SelectItem key={account.id} value={account.id}>
                         {account.account_name}
                       </SelectItem>
@@ -471,10 +415,6 @@ export function InvestmentsDashboardShell() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {error ? (
-        <p className="text-sm text-destructive">{error}</p>
-      ) : null}
     </>
   )
 }

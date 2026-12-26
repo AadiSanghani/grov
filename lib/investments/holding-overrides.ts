@@ -1,16 +1,48 @@
 'use server'
 
-import { auth } from '@clerk/nextjs/server'
-
 import { assertInvestmentAccountOwnership } from '@/lib/investments/accounts'
+import { mapSecurity, type SecurityRow } from '@/lib/investments/security-row'
 import { getOrCreateSecurityByTicker } from '@/lib/investments/securities'
 import type {
   InvestmentHoldingOverride,
-  InvestmentSecurity,
   UpsertInvestmentHoldingOverrideInput,
 } from '@/lib/investments/types'
 import { normalizeCurrency, normalizeTicker } from '@/lib/investments/utils'
-import { createServerSupabaseClient } from '@/ssr/client'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
+
+const holdingOverrideProjection = `
+  id,
+  user_id,
+  account_type_id,
+  security_id,
+  override_account_type_id,
+  override_security_id,
+  quantity,
+  avg_cost,
+  currency,
+  notes,
+  created_at,
+  updated_at,
+  override_account:account_types!investment_holding_overrides_override_account_type_id_fkey (
+    account_name
+  ),
+  investment_securities!investment_holding_overrides_security_id_fkey (
+    id,
+    ticker,
+    yahoo_symbol,
+    name,
+    asset_type,
+    quote_currency
+  ),
+  override_security:investment_securities!investment_holding_overrides_override_security_id_fkey (
+    id,
+    ticker,
+    yahoo_symbol,
+    name,
+    asset_type,
+    quote_currency
+  )
+`
 
 interface HoldingOverrideRow {
   id: number
@@ -30,24 +62,8 @@ interface HoldingOverrideRow {
   override_account?: AccountRow | AccountRow[] | null
 }
 
-interface SecurityRow {
-  id: number
-  ticker: string
-  yahoo_symbol: string
-  name: string | null
-  asset_type: string
-  quote_currency: string
-}
-
 interface AccountRow {
   account_name: string
-}
-
-function requireUserId(userId: string | null): string {
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
-  return userId
 }
 
 function parseNumber(value: string | number | null | undefined): number | null {
@@ -60,22 +76,9 @@ function firstRelation<T>(value: T | T[] | null | undefined): T | null {
   return value ?? null
 }
 
-function mapSecurity(row: SecurityRow | null): InvestmentSecurity | null {
-  if (!row) return null
-
-  return {
-    id: String(row.id),
-    ticker: row.ticker,
-    yahoo_symbol: row.yahoo_symbol,
-    name: row.name,
-    asset_type: row.asset_type,
-    quote_currency: row.quote_currency,
-  }
-}
-
 function mapOverride(row: HoldingOverrideRow): InvestmentHoldingOverride {
-  const security = mapSecurity(firstRelation(row.investment_securities))
-  const overrideSecurity = mapSecurity(firstRelation(row.override_security))
+  const security = firstRelation(row.investment_securities)
+  const overrideSecurity = firstRelation(row.override_security)
 
   return {
     id: String(row.id),
@@ -90,8 +93,8 @@ function mapOverride(row: HoldingOverrideRow): InvestmentHoldingOverride {
     notes: row.notes,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    ...(security ? { security } : {}),
-    override_security: overrideSecurity,
+    ...(security ? { security: mapSecurity(security) } : {}),
+    override_security: overrideSecurity ? mapSecurity(overrideSecurity) : null,
     override_account_name: firstRelation(row.override_account)?.account_name ?? null,
   }
 }
@@ -121,46 +124,13 @@ function validateInput(input: UpsertInvestmentHoldingOverrideInput): void {
 }
 
 export async function getInvestmentHoldingOverrides(): Promise<InvestmentHoldingOverride[]> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   const { data, error } = await supabase
     .from('investment_holding_overrides')
-    .select(`
-      id,
-      user_id,
-      account_type_id,
-      security_id,
-      override_account_type_id,
-      override_security_id,
-      quantity,
-      avg_cost,
-      currency,
-      notes,
-      created_at,
-      updated_at,
-      override_account:account_types!investment_holding_overrides_override_account_type_id_fkey (
-        account_name
-      ),
-      investment_securities!investment_holding_overrides_security_id_fkey (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      ),
-      override_security:investment_securities!investment_holding_overrides_override_security_id_fkey (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      )
-    `)
-    .eq('user_id', resolvedUserId)
+    .select(holdingOverrideProjection)
+    .eq('user_id', userId)
 
   if (error) throw error
 
@@ -172,10 +142,9 @@ export async function upsertInvestmentHoldingOverride(
 ): Promise<InvestmentHoldingOverride> {
   validateInput(input)
 
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
-  await assertInvestmentAccountOwnership(input.account_type_id, resolvedUserId)
-  await assertInvestmentAccountOwnership(input.override_account_type_id, resolvedUserId)
+  const userId = await requireUserId()
+  await assertInvestmentAccountOwnership(input.account_type_id, userId)
+  await assertInvestmentAccountOwnership(input.override_account_type_id, userId)
 
   const overrideSecurity = await getOrCreateSecurityByTicker({
     ticker: input.ticker,
@@ -184,7 +153,7 @@ export async function upsertInvestmentHoldingOverride(
 
   const supabase = createServerSupabaseClient()
   const payload = {
-    user_id: resolvedUserId,
+    user_id: userId,
     account_type_id: Number(input.account_type_id),
     security_id: Number(input.security_id),
     override_account_type_id: Number(input.override_account_type_id),
@@ -201,39 +170,7 @@ export async function upsertInvestmentHoldingOverride(
     .upsert(payload, {
       onConflict: 'user_id,account_type_id,security_id',
     })
-    .select(`
-      id,
-      user_id,
-      account_type_id,
-      security_id,
-      override_account_type_id,
-      override_security_id,
-      quantity,
-      avg_cost,
-      currency,
-      notes,
-      created_at,
-      updated_at,
-      override_account:account_types!investment_holding_overrides_override_account_type_id_fkey (
-        account_name
-      ),
-      investment_securities!investment_holding_overrides_security_id_fkey (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      ),
-      override_security:investment_securities!investment_holding_overrides_override_security_id_fkey (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      )
-    `)
+    .select(holdingOverrideProjection)
     .single()
 
   if (error) throw error

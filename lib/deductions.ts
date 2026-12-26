@@ -1,7 +1,6 @@
 'use server'
 
-import { createServerSupabaseClient } from '@/ssr/client'
-import { auth } from '@clerk/nextjs/server'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { PayrollDeduction } from './types'
 
 export async function createDeductions(
@@ -11,11 +10,7 @@ export async function createDeductions(
   if (deductions.length === 0) return []
 
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const rows = deductions.map((d) => ({
     transaction_id: transactionId,
@@ -38,18 +33,11 @@ export async function createDeductions(
   return (data ?? []) as PayrollDeduction[]
 }
 
-/**
- * Get all deductions for a single transaction.
- */
 export async function getDeductionsByTransactionId(
   transactionId: number | string
 ): Promise<PayrollDeduction[]> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const { data, error } = await supabase
     .from('payroll_deductions')
@@ -65,21 +53,13 @@ export async function getDeductionsByTransactionId(
   return (data ?? []) as PayrollDeduction[]
 }
 
-/**
- * Get deductions for multiple transactions at once (batch).
- * Returns a map of transaction_id -> PayrollDeduction[].
- */
 export async function getDeductionsForTransactions(
   transactionIds: (number | string)[]
 ): Promise<Record<string, PayrollDeduction[]>> {
   if (transactionIds.length === 0) return {}
 
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const numericIds = transactionIds.map((id) => Number(id))
 
@@ -104,19 +84,11 @@ export async function getDeductionsForTransactions(
   return map
 }
 
-/**
- * Delete all deductions for a transaction.
- * Used when updating or deleting the parent transaction.
- */
 export async function deleteDeductionsByTransactionId(
   transactionId: number | string
 ): Promise<void> {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const { error } = await supabase
     .from('payroll_deductions')

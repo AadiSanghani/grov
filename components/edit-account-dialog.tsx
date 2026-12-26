@@ -3,55 +3,22 @@
 import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { AccountBalanceField } from '@/components/account-balance-field'
+import { ASSET_TYPES, LIABILITY_TYPES, accountSubtypes } from '@/lib/account-types'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { DollarSign, TrendingUp, Home, Car, Award, ArrowUp, CreditCard, Building2, FileText, ArrowDown } from 'lucide-react'
-import { updateAccount, getAccounts } from '@/lib/accounts'
-import { accountIcons } from '@/lib/constants'
+import type { DisplayAccount } from '@/lib/account-display'
+import { updateAccount } from '@/lib/accounts'
 import { toast } from 'sonner'
-
-interface Account {
-  id: string
-  type: string
-  name: string
-  subtype: string
-  balance: number
-  icon: unknown
-  lastUpdated: string
-}
 
 interface EditAccountDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  account: Account | null
-  setAccounts: React.Dispatch<React.SetStateAction<Account[]>>
+  account: DisplayAccount | null
+  onAfterSave: () => Promise<void>
 }
 
-const accountTypesList = [
-  { name: 'Cash', icon: DollarSign },
-  { name: 'Investments', icon: TrendingUp },
-  { name: 'Real Estate', icon: Home },
-  { name: 'Valuables', icon: Award },
-  { name: 'Other Assets', icon: ArrowUp },
-  { name: 'Credit Card', icon: CreditCard },
-  { name: 'Mortgage', icon: Building2 },
-  { name: 'Loans', icon: FileText },
-  { name: 'Vehicles', icon: Car },
-  { name: 'Other Liabilities', icon: ArrowDown },
-]
-
-const accountSubtypes: { [key: string]: string[] } = {
-  'Cash': ['Checking', 'Savings', 'CD', 'Money Market', 'Cash'],
-  'Investments': ['Brokerage (Taxable)', 'First Home Savings Account (FHSA)', 'Tax-Free Savings Account (TFSA)', 'Registered Retirement Savings Plan (RRSP)'],
-  'Real Estate': ['Primary Home', 'Secondary Home', 'Investment Property', 'Commercial Property'],
-  'Vehicles': ['Car', 'Motorcycle', 'Boat', 'RV', 'Other'],
-  'Valuables': ['Jewelry', 'Art', 'Collectibles', 'Other'],
-  'Other Assets': ['Other'],
-  'Credit Card': ['Credit Card'],
-  'Mortgage': ['Primary Home', 'Secondary Home', 'Investment Property'],
-  'Loans': ['Student', 'Personal', 'Auto', 'Other'],
-  'Other Liabilities': ['Other'],
-}
+const accountTypes = [...ASSET_TYPES, ...LIABILITY_TYPES]
 
 function formatBalanceForDisplay(value: number): string {
   if (value === 0) return '$0'
@@ -60,7 +27,7 @@ function formatBalanceForDisplay(value: number): string {
   return `$${formattedInteger}.${decimalPart}`
 }
 
-export function EditAccountDialog({ open, onOpenChange, account, setAccounts }: EditAccountDialogProps) {
+export function EditAccountDialog({ open, onOpenChange, account, onAfterSave }: EditAccountDialogProps) {
   const [name, setName] = useState('')
   const [accountType, setAccountType] = useState('')
   const [subtype, setSubtype] = useState('')
@@ -90,7 +57,6 @@ export function EditAccountDialog({ open, onOpenChange, account, setAccounts }: 
 
   const handleCancel = () => {
     onOpenChange(false)
-    setErrors({})
   }
 
   const handleSave = async () => {
@@ -114,21 +80,10 @@ export function EditAccountDialog({ open, onOpenChange, account, setAccounts }: 
         name: name.trim(),
         type: accountType,
         subtype,
-        balance: balanceValue,
+        ...(balanceValue !== account.balance && { balance: balanceValue }),
       })
 
-      const accountsData = await getAccounts()
-      const transformedAccounts: Account[] = (accountsData || []).map((acc) => ({
-        id: acc.id?.toString() || '',
-        type: acc.account_type,
-        name: acc.account_name,
-        subtype: acc.account_subtype || '',
-        balance: parseFloat(acc.account_balance) || 0,
-        icon: accountIcons[acc.account_type] || DollarSign,
-        lastUpdated: 'Just now',
-      }))
-
-      setAccounts(transformedAccounts)
+      await onAfterSave()
       toast.success('Account updated')
       handleCancel()
     } catch (e) {
@@ -170,9 +125,9 @@ export function EditAccountDialog({ open, onOpenChange, account, setAccounts }: 
                 <SelectValue placeholder="Select type" />
               </SelectTrigger>
               <SelectContent>
-                {accountTypesList.map((t) => (
-                  <SelectItem key={t.name} value={t.name}>
-                    {t.name}
+                {accountTypes.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -202,38 +157,15 @@ export function EditAccountDialog({ open, onOpenChange, account, setAccounts }: 
             {errors.subtype && <p className="text-sm text-destructive mt-1">{errors.subtype}</p>}
           </div>
 
-          <div>
-            <label className="text-base font-medium mb-2 block">Balance</label>
-            <Input
-              type="text"
-              value={displayBalance}
-              className="w-full text-lg"
-              placeholder="$0.00"
-              aria-invalid={!!errors.balance}
-              onChange={(e) => {
-                if (errors.balance) setErrors((prev) => ({ ...prev, balance: undefined }))
-                let value = e.target.value.replace(/[^0-9.]/g, '')
-
-                if (value === '') {
-                  setBalance('')
-                  setDisplayBalance('$')
-                  return
-                }
-
-                const parts = value.split('.')
-                if (parts.length > 2) value = parts[0] + '.' + parts.slice(1).join('')
-                if (parts.length === 2 && parts[1].length > 2) value = parts[0] + '.' + parts[1].slice(0, 2)
-
-                setBalance(value)
-                const [integerPart, decimalPart] = value.split('.')
-                const formattedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-                setDisplayBalance(
-                  decimalPart !== undefined ? `$${formattedInteger}.${decimalPart}` : `$${formattedInteger}`
-                )
-              }}
-            />
-            {errors.balance && <p className="text-sm text-destructive mt-1">{errors.balance}</p>}
-          </div>
+          <AccountBalanceField
+            value={displayBalance}
+            error={errors.balance}
+            onChange={(amount, displayAmount) => {
+              setBalance(amount)
+              setDisplayBalance(displayAmount)
+              if (errors.balance) setErrors(prev => ({ ...prev, balance: undefined }))
+            }}
+          />
         </div>
 
         <div className="flex gap-3 justify-end pt-4 border-t">

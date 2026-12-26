@@ -8,7 +8,7 @@ Personal finance web app: accounts, transactions, reports, trips, and investment
 
 - **Dashboard** — Spending, net worth, recent activity  
 - **Accounts** — Asset and liability accounts with balances  
-- **Transactions** — Income, expenses, transfers (optional UI flag via env)  
+- **Transactions** — Income, expenses, transfers
 - **Investments** — Portfolio views and related tooling  
 - **Reports** — Period overview, cash flow, spending, and income with category drill-downs
 - **Trips** — Trip tracking linked to transactions  
@@ -42,7 +42,6 @@ Create a `.env.local` in the project root (never commit secrets). Typical variab
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_KEY` | Yes | Supabase anon key (used with Clerk JWT in `ssr/client.ts`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | For server-only admin paths | Used in `ssr/admin.ts` when present |
-| `NEXT_PUBLIC_TRANSACTIONS_REDESIGN` | No | Set to `"0"` to disable the transactions redesign |
 | `INVESTMENTS_CRON_SECRET` or `CRON_SECRET` | For cron API routes | Secures `/api/cron/...` and related refresh routes |
 
 Clerk’s dashboard lists the exact publishable/secret key names if yours differ slightly.

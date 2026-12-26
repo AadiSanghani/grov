@@ -17,8 +17,6 @@ export function getReportsDateRange(timeline: string): { startDate: string; endD
   const endDate = format(today, "yyyy-MM-dd")
 
   switch (timeline) {
-    case "month-to-date":
-      return { startDate: format(startOfMonth(today), "yyyy-MM-dd"), endDate }
     case "last-month": {
       const lastMonth = subMonths(today, 1)
       return {
@@ -32,8 +30,6 @@ export function getReportsDateRange(timeline: string): { startDate: string; endD
       return { startDate: format(startOfYear(today), "yyyy-MM-dd"), endDate }
     case "all-time":
       return { startDate: "2020-01-01", endDate }
-    case "custom":
-      return { startDate: format(startOfMonth(today), "yyyy-MM-dd"), endDate }
     default:
       return { startDate: format(startOfMonth(today), "yyyy-MM-dd"), endDate }
   }
@@ -61,14 +57,8 @@ export function useReportsContext() {
 
 const defaultRange = getReportsDateRange("month-to-date")
 
-export function ReportsProvider({
-  children,
-  initialTimeline = "month-to-date",
-}: {
-  children: React.ReactNode
-  initialTimeline?: string
-}) {
-  const [timeline, setTimeline] = useState(initialTimeline)
+export function ReportsProvider({ children }: { children: React.ReactNode }) {
+  const [timeline, setTimeline] = useState("month-to-date")
   const [customStartDate, setCustomStartDate] = useState(defaultRange.startDate)
   const [customEndDate, setCustomEndDate] = useState(defaultRange.endDate)
 
