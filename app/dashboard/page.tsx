@@ -23,7 +23,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     >
       <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <DashboardNetWorthSection searchParams={resolvedSearchParams} />
-        <DashboardSpendingSection searchParams={resolvedSearchParams} />
+        <DashboardSpendingSection />
       </div>
       <DashboardRecentTransactionsSection />
     </PageLayout>

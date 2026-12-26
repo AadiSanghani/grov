@@ -1,8 +1,6 @@
 "use client"
 
-import { useTransition } from "react"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
   Line,
   LineChart,
@@ -58,22 +56,13 @@ function formatCurrency(amount: number): string {
   }).format(amount)
 }
 
-export function SpendingCard({ rangeKey, data, loading }: SpendingCardProps) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [isPending, startTransition] = useTransition()
-
+export function SpendingCard({ rangeKey, data, loading: isLoading }: SpendingCardProps) {
   const handleRangeChange = (value: SpendingRangeKey) => {
-    const params = new URLSearchParams(searchParams?.toString() ?? "")
-    params.set("spendingRange", value)
-
-    startTransition(() => {
-      router.replace(`${pathname}?${params.toString()}`, { scroll: false })
-    })
+    const url = new URL(window.location.href)
+    url.searchParams.set("spendingRange", value)
+    window.history.replaceState(null, "", url)
   }
 
-  const isLoading = loading || isPending
   const comparisonLabel = data.comparison?.label ?? "Last month"
   const throughDay = data.comparison?.points.length ?? data.current.points.length
   const currentComparedTotal = data.current.points[throughDay - 1]?.amount ?? 0
