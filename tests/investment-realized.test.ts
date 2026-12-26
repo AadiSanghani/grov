@@ -63,3 +63,31 @@ test('propagates failure to read transactions', async () => {
   vi.mocked(createServerSupabaseClient).mockReturnValue(client)
   await expect(getInvestmentRealizedData()).rejects.toMatchObject(failure)
 })
+
+test('reads USD quotes for a CAD purchase and DRIP but skips the sale date', async () => {
+  const purchase = {
+    ...buy, trade_currency: 'CAD', fees: 1,
+    investment_securities: { id: 1, ticker: 'ACME', quote_currency: 'USD' },
+  }
+  const reinvestment = { ...purchase, id: 2, transaction_type: 'DRIP', trade_date: '2025-01-02' }
+  const sale = { ...purchase, id: 3, transaction_type: 'SELL', trade_date: '2025-01-03', quantity: 2, unit_price: 15 }
+  const rateDates: string[] = []
+  const client = createClient('https://example.test', 'synthetic-key', {
+    global: { fetch: async (input) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/investment_transactions')) {
+        return Response.json([sale, reinvestment, purchase])
+      }
+      expect(url.pathname).toBe('/rest/v1/investment_fx_rates_cache')
+      expect(url.searchParams.get('base_currency')).toBe('eq.USD')
+      const date = url.searchParams.get('rate_date')!.split('.')[1]
+      rateDates.push(date)
+      return Response.json([{ rate_date: date, rate: 1.25 }])
+    } },
+  })
+  vi.mocked(createServerSupabaseClient).mockReturnValue(client)
+
+  const result = await getInvestmentRealizedData()
+  expect(result.totals).toEqual({ proceeds_cad: 29, cost_basis_cad: 22, realized_pnl_cad: 7 })
+  expect(rateDates).toEqual([purchase.trade_date, reinvestment.trade_date])
+})
