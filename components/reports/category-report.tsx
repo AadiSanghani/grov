@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { format } from "date-fns"
 import { ArrowRight, X } from "lucide-react"
@@ -19,6 +19,7 @@ import { findCategoryByValue, getSpendingAmount } from "@/lib/utils"
 import { groupReportCategories, reportCurrency, toReportAccountMap } from "@/lib/report-summary"
 
 const RECENT_LIMIT = 20
+const CATEGORY_PAGE_SIZE = 50
 const CATEGORY_COLORS = [
   "#22577a",
   "#38a3a5",
@@ -106,9 +107,12 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
     const { included, rows: categoryRows } = groupReportCategories(transactions, categories, accountsMap, kind)
     const rows = categoryRows.map((row, index) => ({ ...row, color: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }))
     const total = rows.reduce((sum, row) => sum + row.amount, 0)
-    const selected = selectedCategory ? included.filter((transaction) => transaction.category === selectedCategory) : included.slice(0, RECENT_LIMIT)
-    return { rows, total, selected }
-  }, [transactions, categories, accountsMap, kind, selectedCategory])
+    return { rows, total, included, grouped }
+  }, [transactions, categories, accountsMap, kind])
+
+  const selected = useMemo(() => selectedCategory
+    ? report.included.filter((transaction) => transaction.category === selectedCategory)
+    : report.included.slice(0, RECENT_LIMIT), [report, selectedCategory])
 
   const selectCategory = (value: string | null) => {
     const next = value === selectedCategory ? null : value
@@ -122,7 +126,7 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
   const isSpending = kind === "spending"
   const title = isSpending ? "Spending" : "Income"
   const top = report.rows[0]
-  const selectedLabel = report.rows.find((row) => row.value === selectedCategory)?.label ?? selectedCategory
+  const selectedLabel = selectedCategory && (report.grouped.get(selectedCategory)?.label ?? selectedCategory)
 
   if (!loadedPeriod) {
     return <div aria-busy={loading}><ReportStatus loading={loading} error={error} loadedPeriod={loadedPeriod} onRetry={() => setRetry((value) => value + 1)} /></div>
@@ -214,21 +218,60 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
       </AnalysisPanel>
 
       <AnalysisPanel title={selectedLabel ? `${selectedLabel} transactions` : "Recent transactions"} description={selectedCategory ? "All matching transactions in the selected period." : `Latest ${RECENT_LIMIT} transactions in the selected period.`} action={<Link href="/transactions" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Open ledger <ArrowRight aria-hidden="true" className="size-4" /></Link>}>
-        {report.selected.length === 0 ? <p className="py-10 text-center text-sm text-muted-foreground">No matching transactions in this period.</p> : (
-          <div className="divide-y">
-            {report.selected.map((transaction) => (
-              <div key={transaction.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{transaction.merchant}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{format(transaction.date, "MMM d, yyyy")} · {findCategoryByValue(categories, transaction.category)?.label ?? transaction.category}</p>
-                  {transaction.notes && <p className="mt-1 truncate text-xs text-muted-foreground" title={transaction.notes}>{transaction.notes}</p>}
-                </div>
-                <span className="shrink-0 text-sm font-semibold tabular-nums">{isSpending ? "−" : "+"}{reportCurrency.format(isSpending ? getSpendingAmount(transaction) : Number(transaction.amount) || 0)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <ReportTransactions
+          key={`${loadedPeriod}/${selectedCategory ?? ""}`}
+          transactions={selected}
+          categoryTotals={report.grouped}
+          isSpending={isSpending}
+        />
       </AnalysisPanel>
     </div>
+  )
+}
+
+function ReportTransactions({ transactions, categoryTotals, isSpending }: {
+  transactions: Transaction[]
+  categoryTotals: ReadonlyMap<string, { label: string }>
+  isSpending: boolean
+}) {
+  const [page, setPage] = useState(1)
+  const status = useRef<HTMLParagraphElement>(null)
+  const pageCount = Math.ceil(transactions.length / CATEGORY_PAGE_SIZE)
+  if (pageCount === 0) return <p className="py-10 text-center text-sm text-muted-foreground">No matching transactions in this period.</p>
+
+  const currentPage = Math.min(page, pageCount)
+  const start = (currentPage - 1) * CATEGORY_PAGE_SIZE
+  const visible = transactions.slice(start, start + CATEGORY_PAGE_SIZE)
+  const goToPage = (next: number) => {
+    setPage(next)
+    if (next === 1 || next === pageCount) status.current?.focus({ preventScroll: true })
+  }
+
+  return (
+    <>
+      {pageCount > 1 && (
+        <nav aria-label="Category transaction pages" className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p ref={status} role="status" tabIndex={-1} className="text-xs tabular-nums text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+            {start + 1}–{start + visible.length} of {transactions.length} transactions · Page {currentPage} of {pageCount}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" className="h-11 sm:h-8" aria-label="Previous page" disabled={currentPage === 1} onClick={() => goToPage(currentPage - 1)}>Previous</Button>
+            <Button variant="outline" size="sm" className="h-11 sm:h-8" aria-label="Next page" disabled={currentPage === pageCount} onClick={() => goToPage(currentPage + 1)}>Next</Button>
+          </div>
+        </nav>
+      )}
+      <div className="divide-y">
+        {visible.map((transaction) => (
+          <div key={transaction.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{transaction.merchant}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{format(transaction.date, "MMM d, yyyy")} · {categoryTotals.get(transaction.category)?.label ?? transaction.category}</p>
+              {transaction.notes && <p className="mt-1 truncate text-xs text-muted-foreground" title={transaction.notes}>{transaction.notes}</p>}
+            </div>
+            <span className="shrink-0 text-sm font-semibold tabular-nums">{isSpending ? "−" : "+"}{reportCurrency.format(isSpending ? getSpendingAmount(transaction) : Number(transaction.amount) || 0)}</span>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
