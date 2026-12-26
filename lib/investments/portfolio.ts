@@ -160,6 +160,7 @@ async function buildPortfolioSeriesCad(input: {
   const positions = new Map<
     string,
     {
+      securityId: string
       quantity: number
       lastTradePrice: number
       quoteCurrency: string
@@ -173,6 +174,7 @@ async function buildPortfolioSeriesCad(input: {
     for (const tx of dayTransactions) {
       const key = makePositionKey(tx.account_type_id, tx.security_id)
       const current = positions.get(key) ?? {
+        securityId: tx.security_id,
         quantity: 0,
         lastTradePrice: tx.unit_price,
         quoteCurrency: tx.security?.quote_currency ?? tx.trade_currency,
@@ -191,11 +193,10 @@ async function buildPortfolioSeriesCad(input: {
 
     let portfolioValueCad = 0
 
-    for (const [positionKey, position] of positions.entries()) {
+    for (const position of positions.values()) {
       if (position.quantity <= 0) continue
 
-      const [, securityId] = positionKey.split(':')
-      const historyPoint = historyLookupBySecurity.get(securityId)?.get(date)
+      const historyPoint = historyLookupBySecurity.get(position.securityId)?.get(date)
 
       const closePrice = historyPoint?.close ?? position.lastTradePrice
       const closeCurrency = historyPoint?.currency ?? position.quoteCurrency
