@@ -29,6 +29,8 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { TripDialog, toTripDialogValues } from "@/components/trip-dialog"
 import { TripSharedLedger } from "@/components/trip-shared-ledger"
+import { formatTripDateRange } from "@/lib/trip-format"
+import { formatCurrency } from "@/lib/report-summary"
 import { getAccounts, type Account } from "@/lib/accounts"
 import { getCategories } from "@/lib/categories"
 import {
@@ -40,35 +42,9 @@ import {
 } from "@/lib/trips"
 import { getTripSharedLedger } from "@/lib/trip-shared-ledger"
 import { type Category } from "@/lib/categories"
-import {
-  type Transaction,
-  type Trip,
-  type TripImportBatch,
-  type TripMetrics,
-  type TripSharedEntry,
-  type TripSharedLedgerSummary,
-} from "@/lib/types"
 import { findCategoryByValue, getSpendingAmount, isReimbursementTransaction } from "@/lib/utils"
 
 type TripTravelCandidate = Awaited<ReturnType<typeof getTravelTransactionsForTrip>>[number]
-
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
-}
-
-function formatDateRange(startDate?: Date | null, endDate?: Date | null): string {
-  if (!startDate && !endDate) return "No dates set"
-  if (startDate && endDate) {
-    return `${format(startDate, "MMM d, yyyy")} - ${format(endDate, "MMM d, yyyy")}`
-  }
-  if (startDate) return `Starts ${format(startDate, "MMM d, yyyy")}`
-  return `Ends ${format(endDate as Date, "MMM d, yyyy")}`
-}
 
 export default function TripDetailPage() {
   const params = useParams<{ id: string }>()
@@ -85,26 +61,10 @@ export default function TripDetailPage() {
   const [associationSearch, setAssociationSearch] = useState("")
   const [travelCandidates, setTravelCandidates] = useState<TripTravelCandidate[]>([])
   const [selectedAssociationIds, setSelectedAssociationIds] = useState<string[]>([])
-  const [trip, setTrip] = useState<Trip | null>(null)
-  const [metrics, setMetrics] = useState<TripMetrics | null>(null)
-  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [detail, setDetail] = useState<Awaited<ReturnType<typeof getTripDetail>> | null>(null)
+  const [sharedLedger, setSharedLedger] = useState<Awaited<ReturnType<typeof getTripSharedLedger>> | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [sharedEntries, setSharedEntries] = useState<TripSharedEntry[]>([])
-  const [sharedBatches, setSharedBatches] = useState<TripImportBatch[]>([])
-  const [sharedSummary, setSharedSummary] = useState<TripSharedLedgerSummary>({
-    importedRows: 0,
-    expenseRows: 0,
-    paymentRows: 0,
-    ignoredRows: 0,
-    myTripSpend: 0,
-    paidByMe: 0,
-    paidByOthersForMe: 0,
-    reimbursements: 0,
-    netBalance: 0,
-    settled: false,
-    currency: null,
-  })
 
   const loadData = useCallback(async () => {
     if (!tripId) return
@@ -112,21 +72,17 @@ export default function TripDetailPage() {
     setLoading(true)
     setLoadError(null)
     try {
-      const [detail, categoriesData, accountsData, sharedLedgerData] = await Promise.all([
+      const [detailData, categoriesData, accountsData, sharedLedgerData] = await Promise.all([
         getTripDetail(tripId),
         getCategories(),
         getAccounts(),
         getTripSharedLedger(tripId),
       ])
       if (request !== requestId.current) return
-      setTrip(detail.trip)
-      setMetrics(detail.metrics)
-      setTransactions(detail.transactions)
+      setDetail(detailData)
       setCategories(categoriesData ?? [])
       setAccounts(accountsData ?? [])
-      setSharedEntries(sharedLedgerData.entries)
-      setSharedBatches(sharedLedgerData.batches)
-      setSharedSummary(sharedLedgerData.summary)
+      setSharedLedger(sharedLedgerData)
     } catch (error) {
       console.error("Failed to load trip detail:", error)
       if (request === requestId.current) setLoadError("Unable to load trip details. Please try again.")
@@ -141,12 +97,12 @@ export default function TripDetailPage() {
   }, [loadData])
 
   const dailyChartData = useMemo(() => {
-    if (!metrics) return []
-    return metrics.dailySpend.map((point) => ({
+    if (!detail) return []
+    return detail.metrics.dailySpend.map((point) => ({
       ...point,
       label: format(new Date(`${point.date}T12:00:00`), "MMM d"),
     }))
-  }, [metrics])
+  }, [detail])
 
   const filteredTravelCandidates = useMemo(() => {
     const search = associationSearch.trim().toLowerCase()
@@ -186,7 +142,7 @@ export default function TripDetailPage() {
     )
   }
 
-  if (loading && trip?.id !== tripId) {
+  if (loading && detail?.trip.id !== tripId) {
     return (
       <PageLayout title="Trip" description="Loading trip details…">
         <p className="text-sm text-muted-foreground">Loading…</p>
@@ -194,7 +150,7 @@ export default function TripDetailPage() {
     )
   }
 
-  if (!trip || trip.id !== tripId || !metrics) {
+  if (detail?.trip.id !== tripId || !sharedLedger) {
     return (
       <PageLayout title="Trip" description="Unable to load trip.">
         <div className="space-y-3">
@@ -213,10 +169,11 @@ export default function TripDetailPage() {
     )
   }
 
+  const { trip, metrics, transactions } = detail
   return (
     <PageLayout
       title={trip.name}
-      description={formatDateRange(trip.start_date, trip.end_date)}
+      description={formatTripDateRange(trip.start_date, trip.end_date)}
       action={
         <div className="flex items-center gap-2">
           <Button
@@ -283,30 +240,19 @@ export default function TripDetailPage() {
       </Button>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total spend</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">{formatCurrency(metrics.totalSpend)}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Transactions</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">{metrics.transactionCount}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Avg/day</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">{formatCurrency(metrics.avgPerDay)}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Largest expense</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">{formatCurrency(metrics.largestExpense)}</CardContent>
-        </Card>
+        {[
+          { label: "Total spend", value: formatCurrency(metrics.totalSpend) },
+          { label: "Transactions", value: metrics.transactionCount },
+          { label: "Avg/day", value: formatCurrency(metrics.avgPerDay) },
+          { label: "Largest expense", value: formatCurrency(metrics.largestExpense) },
+        ].map(({ label, value }) => (
+          <Card key={label}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">{label}</CardTitle>
+            </CardHeader>
+            <CardContent className="text-2xl font-semibold">{value}</CardContent>
+          </Card>
+        ))}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
@@ -372,9 +318,7 @@ export default function TripDetailPage() {
         tripId={tripId}
         accounts={accounts}
         categories={categories}
-        entries={sharedEntries}
-        batches={sharedBatches}
-        summary={sharedSummary}
+        {...sharedLedger}
         onAfterChange={loadData}
       />
 
@@ -442,11 +386,7 @@ export default function TripDetailPage() {
         onOpenChange={setEditOpen}
         title="Edit trip"
         submitLabel="Save changes"
-        initialValues={toTripDialogValues({
-          name: trip.name,
-          start_date: trip.start_date,
-          end_date: trip.end_date,
-        })}
+        initialValues={toTripDialogValues(trip)}
         onSubmit={async (values) => {
           await updateTrip(tripId, values)
           await loadData()

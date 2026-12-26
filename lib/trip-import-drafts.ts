@@ -22,47 +22,29 @@ export function buildDraftTransactions(
       amount: row.selfShare,
       spendingAmount: row.selfShare,
       notes: `Trip shared ledger: ${row.payerNames.join(", ") || "Splitwise"}`,
-      sourceRow: row.rawRow,
     }
 
-    if (row.entryKind === "expense" && row.paidBySelf) {
+    if (row.entryKind === "expense") {
       drafts.push({
         ...base,
-        kind: "you_paid" as const,
-        accountId: expenseAccountId,
+        kind: row.paidBySelf ? "you_paid" : "friend_paid",
+        accountId: row.paidBySelf ? expenseAccountId : null,
         amount: row.cost,
-        affectsBalance: true,
-        transactionType: "outgoing" as const,
-        incomingSubtype: null,
+        affectsBalance: row.paidBySelf,
+        transactionType: "outgoing",
       })
       continue
     }
 
-    if (row.entryKind === "expense" && !row.paidBySelf) {
-      drafts.push({
-        ...base,
-        kind: "friend_paid" as const,
-        accountId: null,
-        amount: row.cost,
-        affectsBalance: false,
-        transactionType: "outgoing" as const,
-        incomingSubtype: null,
-      })
-      continue
-    }
-
-    if (row.entryKind === "payment") {
-      drafts.push({
-        ...base,
-        kind: "payment" as const,
-        accountId: paymentAccountId,
-        category: "expense-reimbursement",
-        spendingAmount: null,
-        affectsBalance: true,
-        transactionType: row.paymentDirection === "sent" ? "outgoing" as const : "incoming" as const,
-        incomingSubtype: row.paymentDirection === "sent" ? null : "reimbursement" as const,
-      })
-    }
+    drafts.push({
+      ...base,
+      kind: "payment",
+      accountId: paymentAccountId,
+      category: "expense-reimbursement",
+      spendingAmount: null,
+      affectsBalance: true,
+      transactionType: row.paymentDirection === "sent" ? "outgoing" : "incoming",
+    })
   }
 
   return drafts

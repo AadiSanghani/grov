@@ -44,21 +44,11 @@ export interface TripSharedLedgerSummary {
 
 export interface TripImportBatch {
   id?: string
-  user_id?: string
-  trip_id: string
   file_name: string
   self_participant: string
   currency: string | null
   status: "imported" | "settled" | "needs_review"
   row_count: number
-  expense_count: number
-  payment_count: number
-  ignored_count: number
-  total_cost: number
-  total_self_share: number
-  total_self_net: number
-  created_at?: Date
-  updated_at?: Date
 }
 
 export interface TripSharedEntry {
@@ -98,9 +88,7 @@ export interface TripImportDraftTransaction {
   spendingAmount: number | null
   affectsBalance: boolean
   transactionType: "outgoing" | "incoming"
-  incomingSubtype?: "income" | "reimbursement" | null
   notes?: string
-  sourceRow?: Record<string, string> | null
 }
 
 export interface TripCategorySpend {

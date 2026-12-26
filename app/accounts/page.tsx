@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Archive, ChevronDown, ChevronRight, Pencil, Plus, type LucideIcon } from 'lucide-react';
+import { formatCurrency } from '@/lib/report-summary';
 import { accountIcons, CATEGORY_COLORS } from '@/lib/constants';
 import { getAccounts, deleteAccount } from '@/lib/accounts';
 import { toast } from 'sonner';
@@ -242,14 +243,6 @@ export default function Accounts() {
   const totalLiabilities = accounts
     .filter(a => LIABILITY_TYPES.includes(a.type))
     .reduce((sum, a) => sum + a.balance, 0);
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-    }).format(amount);
-  };
 
   const netWorthChartColor = currentNetWorth < 0 ? 'var(--destructive)' : 'var(--chart-1)';
 

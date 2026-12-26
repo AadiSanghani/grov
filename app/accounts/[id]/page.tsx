@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { formatCurrency } from "@/lib/report-summary"
 import { getAccountGrowthHistory } from "@/lib/balances"
 import { getAccountById, getAccounts } from "@/lib/accounts"
 import { getRecentTransactionsForAccount } from "@/lib/transactions"
@@ -166,13 +167,6 @@ export default function AccountDetailPage() {
   }, [growthChartData])
 
   const growthChartColor = (growthSummary?.netGrowthAmount ?? 0) < 0 ? "var(--destructive)" : "var(--primary)"
-
-  const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: 2,
-    }).format(amount)
 
   const formatSignedCurrency = (amount: number) => `${amount >= 0 ? "+" : "-"}${formatCurrency(Math.abs(amount))}`
   const formatSignedPercent = (amount: number) => `${amount >= 0 ? "+" : ""}${amount.toFixed(2)}%`
