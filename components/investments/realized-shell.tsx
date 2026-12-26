@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,20 @@ import { useInvestmentQuery } from '@/components/investments/use-investment-quer
 import { getInvestmentAccounts } from '@/lib/investments/accounts'
 import { getInvestmentRealizedData } from '@/lib/investments/portfolio'
 
+const initialFilters = { accountTypeId: 'all', ticker: '', startDate: '', endDate: '' }
+
+function queryRealized({ accountTypeId, ticker, startDate, endDate } = initialFilters) {
+  return Promise.all([
+    getInvestmentAccounts(),
+    getInvestmentRealizedData({
+      accountTypeId: accountTypeId === 'all' ? undefined : accountTypeId,
+      ticker: ticker.trim().toUpperCase() || undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+    }),
+  ])
+}
+
 function RealizedLoadingState() {
   return (
     <div className="space-y-4">
@@ -24,22 +38,28 @@ function RealizedLoadingState() {
 }
 
 export function InvestmentsRealizedShell() {
-  const [accountTypeId, setAccountTypeId] = useState<string>('all')
-  const [ticker, setTicker] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-
-  const query = useCallback(() => Promise.all([
-    getInvestmentAccounts(),
-    getInvestmentRealizedData({
-      accountTypeId: accountTypeId === 'all' ? undefined : accountTypeId,
-      ticker: ticker.trim() ? ticker.trim().toUpperCase() : undefined,
-      startDate: startDate || undefined,
-      endDate: endDate || undefined,
-    }),
-  ]), [accountTypeId, ticker, startDate, endDate])
-  const { data: result, loading, error, loadData } = useInvestmentQuery(query, 'Failed to load realized data')
+  const [filters, setFilters] = useState(initialFilters)
+  const tickerTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const { data: result, loading, error, loadData, invalidate } = useInvestmentQuery(queryRealized, 'Failed to load realized data')
   const [accounts, data] = result ?? [[], null]
+  useEffect(() => () => clearTimeout(tickerTimer.current), [])
+
+  function refresh(next = filters) {
+    clearTimeout(tickerTimer.current)
+    void loadData(next)
+  }
+
+  function updateFilter(key: keyof typeof filters, value: string) {
+    const next = { ...filters, [key]: value }
+    setFilters(next)
+    if (key === 'ticker') {
+      invalidate()
+      clearTimeout(tickerTimer.current)
+      tickerTimer.current = setTimeout(() => void loadData(next), 250)
+    } else {
+      refresh(next)
+    }
+  }
 
   const totals = useMemo(() => data?.totals, [data])
 
@@ -53,7 +73,7 @@ export function InvestmentsRealizedShell() {
         title="Unable to load realized P/L"
         description={error}
         actionLabel="Try again"
-        onAction={() => void loadData()}
+        onAction={() => refresh()}
       />
     )
   }
@@ -73,7 +93,7 @@ export function InvestmentsRealizedShell() {
     <div className="space-y-4" aria-busy={loading}>
       {loading && <p role="status" className="text-sm text-muted-foreground">Updating investments… Showing previously loaded data.</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error} Showing previously loaded data.{' '}
-        <button className="underline" disabled={loading} onClick={() => void loadData()}>Retry</button>
+        <button className="underline" disabled={loading} onClick={() => refresh()}>Retry</button>
       </p>}
       <Card>
         <CardHeader className="pb-2">
@@ -83,7 +103,7 @@ export function InvestmentsRealizedShell() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="realized-account-filter">Account</Label>
-              <Select value={accountTypeId} onValueChange={setAccountTypeId}>
+              <Select value={filters.accountTypeId} onValueChange={(value) => updateFilter('accountTypeId', value)}>
                 <SelectTrigger id="realized-account-filter">
                   <SelectValue placeholder="All accounts" />
                 </SelectTrigger>
@@ -102,8 +122,8 @@ export function InvestmentsRealizedShell() {
               <Label htmlFor="realized-ticker-filter">Ticker</Label>
               <Input
                 id="realized-ticker-filter"
-                value={ticker}
-                onChange={(event) => setTicker(event.target.value.toUpperCase())}
+                value={filters.ticker}
+                onChange={(event) => updateFilter('ticker', event.target.value.toUpperCase())}
                 placeholder="AAPL"
               />
             </div>
@@ -113,8 +133,8 @@ export function InvestmentsRealizedShell() {
               <Input
                 id="realized-start-date"
                 type="date"
-                value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
+                value={filters.startDate}
+                onChange={(event) => updateFilter('startDate', event.target.value)}
               />
             </div>
 
@@ -123,8 +143,8 @@ export function InvestmentsRealizedShell() {
               <Input
                 id="realized-end-date"
                 type="date"
-                value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
+                value={filters.endDate}
+                onChange={(event) => updateFilter('endDate', event.target.value)}
               />
             </div>
           </div>
