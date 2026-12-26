@@ -19,9 +19,10 @@ vi.mock("@/lib/transactions", () => ({
 vi.mock("@/lib/deductions", () => ({
   getDeductionsByTransactionId: actions.deductions,
 }))
+let merchants: { name: string }[]
 vi.mock("@/app/data-context", () => ({
   useDataContext: () => ({
-    merchants: [{ name: "Coffee" }, { name: "Costco" }],
+    merchants,
     addMerchant: actions.addMerchant,
   }),
 }))
@@ -53,6 +54,7 @@ const transaction: Transaction = {
 }
 const props = { accounts, categories, open: true, onOpenChange: vi.fn() }
 beforeEach(() => {
+  merchants = [{ name: "Coffee" }, { name: "Costco" }]
   actions.create.mockReset()
   actions.update.mockReset()
   actions.deductions.mockReset().mockResolvedValue([])
@@ -171,6 +173,74 @@ describe("transaction editor", () => {
     expect(screen.getByPlaceholderText("Search accounts…")).toHaveValue("Sa")
     await user.keyboard("{Enter}")
     expect(to).toHaveTextContent("Savings")
+  })
+
+  it.each(["add", "edit"])("browses and searches the full merchant list in %s", async editor => {
+    const user = userEvent.setup()
+    merchants = Array.from({ length: 2000 }, (_, i) => ({ name: `Merchant ${i + 1}` }))
+    render(editor === "add"
+      ? <AddTransactionDialog {...props} />
+      : <EditTransactionDialog {...props} transaction={transaction} onTransactionUpdated={vi.fn()} />)
+    const trigger = screen.getByRole("combobox", { name: "Merchant" })
+    await user.click(trigger)
+    const input = screen.getByRole("combobox", { name: "Search merchants" })
+    await user.clear(input)
+    const list = screen.getByRole("listbox", { name: "Merchants" })
+    expect(input).toHaveAttribute("aria-controls", list.id)
+    expect(screen.getAllByRole("option").length).toBeLessThan(20)
+
+    fireEvent.scroll(list, { target: { scrollTop: 1500 * 32 } })
+    expect(screen.getByRole("option", { name: "Merchant 1501" })).toBeInTheDocument()
+    expect(document.getElementById(input.getAttribute("aria-activedescendant")!)).toHaveTextContent("Merchant 1")
+    await user.keyboard("{End}{ArrowUp}")
+    const late = screen.getByRole("option", { name: "Merchant 1999" })
+    expect(late).toHaveAttribute("aria-posinset", "1999")
+    expect(late).toHaveAttribute("aria-setsize", "2000")
+    expect(late).toHaveAttribute("aria-selected", "true")
+    expect(input).toHaveAttribute("aria-activedescendant", late.id)
+    expect(input).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(trigger).toHaveTextContent("Merchant 1999")
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+    await user.keyboard("2000")
+    const match = screen.getByRole("option", { name: "Merchant 2000" })
+    await user.click(match)
+    expect(trigger).toHaveTextContent("Merchant 2000")
+    expect(actions.addMerchant).not.toHaveBeenCalled()
+  })
+
+  it("accepts merchants loaded during a search and keeps a custom merchant through a failed save", async () => {
+    const user = userEvent.setup()
+    merchants = []
+    const editor = () => <EditTransactionDialog {...props} transaction={transaction} onTransactionUpdated={vi.fn()} />
+    const { rerender } = render(editor())
+    const trigger = screen.getByRole("combobox", { name: "Merchant" })
+    trigger.focus()
+    await user.keyboard("Coffee")
+    expect(screen.getByRole("option", { name: 'Add "Coffee"' })).toBeVisible()
+    merchants = [{ name: "Coffee" }]
+    rerender(editor())
+    const input = screen.getByRole("combobox", { name: "Search merchants" })
+    expect(input).toHaveFocus()
+    expect(input).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Coffee" }).id)
+    expect(screen.queryByRole("option", { name: 'Add "Coffee"' })).toBeNull()
+    await user.clear(input)
+    await user.type(input, "New cafe{Enter}")
+    expect(trigger).toHaveTextContent("New cafe")
+    expect(actions.addMerchant).not.toHaveBeenCalled()
+
+    const pending = deferred()
+    actions.update.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({})
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(actions.addMerchant).toHaveBeenCalledWith("New cafe")
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled()
+    await act(async () => pending.reject(new Error("offline")))
+    expect(screen.getByRole("alert")).toHaveTextContent("Your draft is intact")
+    expect(trigger).toHaveTextContent("New cafe")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(actions.update).toHaveBeenLastCalledWith("10", expect.objectContaining({ merchant: "New cafe" }))
   })
 
   it("creates once with the entered date and share, then clears financial details for add another", async () => {

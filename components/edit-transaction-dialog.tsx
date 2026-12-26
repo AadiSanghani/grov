@@ -48,6 +48,7 @@ import { getDeductionsByTransactionId } from "@/lib/deductions"
 import { type Category } from "@/lib/categories"
 import { useDataContext } from "@/app/data-context"
 import { useComboboxSearch } from "@/hooks/use-combobox-search"
+import { MerchantPicker } from "@/components/transaction-editor/merchant-picker"
 import { TransactionDateField, useTransactionDate } from "@/components/transaction-editor/date-field"
 import { EditorFooter, submitOnShortcut, useEditorFocus } from "@/components/transaction-editor/editor-controls"
 import { reconcileSavedTransaction } from "@/lib/ledger/saved-transaction"
@@ -76,7 +77,6 @@ export function EditTransactionDialog({
   const [amount, setAmount] = useState("")
   const [displayAmount, setDisplayAmount] = useState("$")
   const [merchant, setMerchant] = useState("")
-  const merchantCombobox = useComboboxSearch({ search: merchant, onSearchChange: setMerchant })
   const dateField = useTransactionDate(normalizeCalendarDate(new Date()))
   const applyDate = dateField.apply
   const [accountTypeId, setAccountTypeId] = useState("")
@@ -314,15 +314,6 @@ export function EditTransactionDialog({
       setIsSubmitting(false)
     }
   }
-
-  const filteredMerchants = useMemo(
-    () => merchantNames.filter((m) => m.toLowerCase().includes(merchant.toLowerCase())),
-    [merchantNames, merchant]
-  )
-
-  const isCustomMerchant = merchant && !merchantNames.some(m =>
-    m.toLowerCase() === merchant.toLowerCase()
-  )
 
   const selectedCategory = useMemo(
     () => formattedCategories.flatMap((group) => group.items).find((item) => item.value === category),
@@ -613,64 +604,7 @@ export function EditTransactionDialog({
             {/* Merchant */}
             <div className="space-y-2">
               <Label htmlFor="merchant">Merchant</Label>
-              <Popover open={merchantCombobox.open} onOpenChange={merchantCombobox.setOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="merchant"
-                    type="button"
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={merchantCombobox.open}
-                    onKeyDown={merchantCombobox.onTriggerKeyDown}
-                    className="w-full justify-between font-normal"
-                  >
-                    {merchant || "Search merchants…"}
-                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent onOpenAutoFocus={merchantCombobox.onOpenAutoFocus} className="w-(--radix-popover-trigger-width) p-0" align="start">
-                  <Command>
-                    <CommandInput
-                      ref={merchantCombobox.inputRef}
-                      placeholder="Search merchants…"
-                      value={merchant}
-                      onValueChange={setMerchant}
-                    />
-                    <CommandList>
-                      {isCustomMerchant && (
-                        <CommandItem
-                          onSelect={() => {
-                            merchantCombobox.setOpen(false)
-                          }}
-                        >
-                          Add &quot;{merchant}&quot;
-                        </CommandItem>
-                      )}
-                      <CommandEmpty>No merchant found.</CommandEmpty>
-                      <CommandGroup>
-                        {filteredMerchants.map((m) => (
-                          <CommandItem
-                            key={m}
-                            value={m}
-                            onSelect={(currentValue) => {
-                              setMerchant(currentValue)
-                              merchantCombobox.setOpen(false)
-                            }}
-                          >
-                            <Check
-                              className={cn(
-                                "mr-2 h-4 w-4",
-                                merchant === m ? "opacity-100" : "opacity-0"
-                              )}
-                            />
-                            {m}
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
+              <MerchantPicker names={merchantNames} value={merchant} onChange={setMerchant} />
               {formErrors.account ? <p className="text-sm text-destructive">{formErrors.account}</p> : null}
             </div>
 
