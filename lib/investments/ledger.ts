@@ -1,5 +1,6 @@
 'use server'
 
+import { makePositionKey, sortTransactionsAscending } from '@/lib/investments/positions'
 import type {
   DerivedHolding,
   InvestmentHoldingOverride,
@@ -33,26 +34,6 @@ interface DeriveInput {
   holdingOverrideByPositionKey?: Map<string, InvestmentHoldingOverride>
   fxToCadResolver: (currency: string, date: string) => Promise<number>
   valuationDate: string
-}
-
-function sortTransactionsAscending(transactions: InvestmentTransaction[]): InvestmentTransaction[] {
-  return [...transactions].sort((a, b) => {
-    if (a.trade_date !== b.trade_date) {
-      return a.trade_date < b.trade_date ? -1 : 1
-    }
-
-    const aCreatedAt = Date.parse(a.created_at)
-    const bCreatedAt = Date.parse(b.created_at)
-    if (aCreatedAt !== bCreatedAt) {
-      return aCreatedAt - bCreatedAt
-    }
-
-    return Number(a.id) - Number(b.id)
-  })
-}
-
-function makePositionKey(accountTypeId: string, securityId: string): string {
-  return `${accountTypeId}:${securityId}`
 }
 
 function safeAccountName(transaction: InvestmentTransaction): string {
@@ -235,21 +216,12 @@ export async function deriveHoldingsAndRealized(input: DeriveInput): Promise<Der
         displayQuantity > 0
           ? round2(costBasisInQuoteCurrency / displayQuantity)
           : 0,
-      avg_cost_cad:
-        displayQuantity > 0
-          ? round2(costBasisCad / displayQuantity)
-          : 0,
       cost_basis: round2(costBasisInQuoteCurrency),
       cost_basis_cad: round2(costBasisCad),
       current_price: round2(currentPrice),
       current_price_currency: quoteCurrency,
       market_value: round2(marketValue),
       market_value_cad: round2(marketValueCad),
-      previous_close_price: previousClosePrice != null ? round2(previousClosePrice) : null,
-      previous_close_value:
-        previousCloseValue != null ? round2(previousCloseValue) : null,
-      previous_close_value_cad:
-        previousCloseValueCad != null ? round2(previousCloseValueCad) : null,
       day_change: round2(dayChange),
       day_change_cad: round2(dayChangeCad),
       unrealized_pnl: round2(unrealizedPnl),
@@ -268,7 +240,6 @@ export async function deriveHoldingsAndRealized(input: DeriveInput): Promise<Der
       has_override: Boolean(override),
       original_account_type_id: position.account_type_id,
       original_security_id: position.security.id,
-      original_ticker: position.security.ticker,
     })
   }
 

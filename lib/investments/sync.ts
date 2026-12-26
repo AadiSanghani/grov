@@ -2,30 +2,9 @@ import { createAdminSupabaseClient } from '@/ssr/admin'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { warmDefaultFxPairs } from '@/lib/investments/fx'
 import { warmMarketCacheForSecurity } from '@/lib/investments/market-data'
-import type { InvestmentSecurity, InvestmentSyncSlot, SyncRunResult } from '@/lib/investments/types'
+import { mapSecurity, type SecurityRow } from '@/lib/investments/security-row'
+import type { InvestmentSyncSlot, SyncRunResult } from '@/lib/investments/types'
 import { formatDateForEt, getEtHourMinute } from '@/lib/investments/utils'
-
-interface SecurityRow {
-  id: number
-  ticker: string
-  yahoo_symbol: string
-  name: string | null
-  asset_type: string
-  quote_currency: string
-}
-
-type SupabaseClientLike = SupabaseClient
-
-function mapSecurity(row: SecurityRow): InvestmentSecurity {
-  return {
-    id: String(row.id),
-    ticker: row.ticker,
-    yahoo_symbol: row.yahoo_symbol,
-    name: row.name,
-    asset_type: row.asset_type,
-    quote_currency: row.quote_currency,
-  }
-}
 
 export function inferSyncSlotFromEtTime(now: Date = new Date()): InvestmentSyncSlot | null {
   const { hour, minute } = getEtHourMinute(now)
@@ -58,7 +37,7 @@ interface SyncRunStartResult {
   skippedStatus?: string
 }
 
-async function ensureBenchmarkSecurity(supabase: SupabaseClientLike): Promise<void> {
+async function ensureBenchmarkSecurity(supabase: SupabaseClient): Promise<void> {
   const { data: existing, error: existingError } = await supabase
     .from('investment_securities')
     .select('id')
@@ -82,71 +61,51 @@ async function ensureBenchmarkSecurity(supabase: SupabaseClientLike): Promise<vo
 }
 
 async function startSyncRun(input: {
-  supabase: SupabaseClientLike
+  supabase: SupabaseClient
   runDate: string
   slot: InvestmentSyncSlot
   force?: boolean
 }): Promise<SyncRunStartResult> {
   const { supabase, runDate, slot, force } = input
 
-  if (slot === 'manual') {
-    const { data, error } = await supabase
+  if (slot !== 'manual') {
+    const { data: existingRun, error: existingRunError } = await supabase
       .from('investment_sync_runs')
-      .insert({
-        run_date: runDate,
-        slot,
-        status: 'started',
-        started_at: new Date().toISOString(),
-        finished_at: null,
-        symbols_total: 0,
-        symbols_succeeded: 0,
-        symbols_failed: 0,
-        error_summary: null,
-        details: null,
-      })
-      .select('id')
-      .single()
+      .select('id, status')
+      .eq('run_date', runDate)
+      .eq('slot', slot)
+      .maybeSingle()
 
-    if (error) throw error
-    return { runId: data.id, skipped: false }
-  }
+    if (existingRunError) throw existingRunError
 
-  const { data: existingRun, error: existingRunError } = await supabase
-    .from('investment_sync_runs')
-    .select('id, status')
-    .eq('run_date', runDate)
-    .eq('slot', slot)
-    .maybeSingle()
-
-  if (existingRunError) throw existingRunError
-
-  if (existingRun) {
-    if (!force && ['started', 'success', 'partial'].includes(existingRun.status)) {
-      return {
-        runId: existingRun.id,
-        skipped: true,
-        skippedStatus: existingRun.status,
+    if (existingRun) {
+      if (!force && ['started', 'success', 'partial'].includes(existingRun.status)) {
+        return {
+          runId: existingRun.id,
+          skipped: true,
+          skippedStatus: existingRun.status,
+        }
       }
+
+      const { data, error } = await supabase
+        .from('investment_sync_runs')
+        .update({
+          status: 'started',
+          started_at: new Date().toISOString(),
+          finished_at: null,
+          symbols_total: 0,
+          symbols_succeeded: 0,
+          symbols_failed: 0,
+          error_summary: null,
+          details: null,
+        })
+        .eq('id', existingRun.id)
+        .select('id')
+        .single()
+
+      if (error) throw error
+      return { runId: data.id, skipped: false }
     }
-
-    const { data, error } = await supabase
-      .from('investment_sync_runs')
-      .update({
-        status: 'started',
-        started_at: new Date().toISOString(),
-        finished_at: null,
-        symbols_total: 0,
-        symbols_succeeded: 0,
-        symbols_failed: 0,
-        error_summary: null,
-        details: null,
-      })
-      .eq('id', existingRun.id)
-      .select('id')
-      .single()
-
-    if (error) throw error
-    return { runId: data.id, skipped: false }
   }
 
   const { data, error } = await supabase
@@ -155,13 +114,6 @@ async function startSyncRun(input: {
       run_date: runDate,
       slot,
       status: 'started',
-      started_at: new Date().toISOString(),
-      finished_at: null,
-      symbols_total: 0,
-      symbols_succeeded: 0,
-      symbols_failed: 0,
-      error_summary: null,
-      details: null,
     })
     .select('id')
     .single()
@@ -173,7 +125,7 @@ async function startSyncRun(input: {
 export async function runInvestmentMarketSync(input: {
   slot: InvestmentSyncSlot
   force?: boolean
-  supabaseClient?: SupabaseClientLike
+  supabaseClient?: SupabaseClient
 }): Promise<SyncRunResult> {
   const supabase = input.supabaseClient ?? createAdminSupabaseClient()
   const runDate = formatDateForEt(new Date())
@@ -250,7 +202,7 @@ export async function runInvestmentMarketSync(input: {
       symbols_succeeded: successCount,
       symbols_failed: failedCount,
       error_summary: failures.length > 0 ? `${failures.length} symbol updates failed` : null,
-      details: failures.length > 0 ? { failures } : { failures: [] },
+      details: { failures },
     })
     .eq('id', runId)
 

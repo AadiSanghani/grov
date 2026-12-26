@@ -1,8 +1,8 @@
 'use server'
 
-import { auth } from '@clerk/nextjs/server'
-import { createServerSupabaseClient } from '@/ssr/client'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { assertInvestmentAccountOwnership } from '@/lib/investments/accounts'
+import { mapSecurity, type SecurityRow } from '@/lib/investments/security-row'
 import { getOrCreateSecurityByTicker } from '@/lib/investments/securities'
 import type {
   CreateInvestmentTransactionInput,
@@ -10,6 +10,34 @@ import type {
   UpdateInvestmentTransactionInput,
 } from '@/lib/investments/types'
 import { isDateOnly, normalizeCurrency, normalizeTicker, toIsoDate } from '@/lib/investments/utils'
+
+const transactionProjection = `
+  id,
+  user_id,
+  account_type_id,
+  security_id,
+  transaction_type,
+  trade_date,
+  quantity,
+  unit_price,
+  fees,
+  trade_currency,
+  fx_rate_to_cad,
+  notes,
+  created_at,
+  updated_at,
+  investment_securities (
+    id,
+    ticker,
+    yahoo_symbol,
+    name,
+    asset_type,
+    quote_currency
+  ),
+  account_types (
+    account_name
+  )
+`
 
 interface InvestmentTransactionRow {
   id: number
@@ -26,38 +54,12 @@ interface InvestmentTransactionRow {
   notes: string | null
   created_at: string
   updated_at: string
-  investment_securities?: {
-    id: number
-    ticker: string
-    yahoo_symbol: string
-    name: string | null
-    asset_type: string
-    quote_currency: string
-  } | {
-    id: number
-    ticker: string
-    yahoo_symbol: string
-    name: string | null
-    asset_type: string
-    quote_currency: string
-  }[] | null
+  investment_securities?: SecurityRow | SecurityRow[] | null
   account_types?: {
     account_name: string
   } | {
     account_name: string
   }[] | null
-}
-
-function requireUserId(userId: string | null): string {
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
-  return userId
-}
-
-function parseNumber(value: string | number | null | undefined): number {
-  if (value == null) return 0
-  return typeof value === 'number' ? value : Number(value)
 }
 
 function firstRelation<T>(value: T | T[] | null | undefined): T | null {
@@ -76,24 +78,15 @@ function mapRow(row: InvestmentTransactionRow): InvestmentTransaction {
     security_id: String(row.security_id),
     transaction_type: row.transaction_type,
     trade_date: row.trade_date,
-    quantity: parseNumber(row.quantity),
-    unit_price: parseNumber(row.unit_price),
-    fees: parseNumber(row.fees),
+    quantity: Number(row.quantity),
+    unit_price: Number(row.unit_price),
+    fees: Number(row.fees),
     trade_currency: normalizeCurrency(row.trade_currency),
-    fx_rate_to_cad: row.fx_rate_to_cad == null ? null : parseNumber(row.fx_rate_to_cad),
+    fx_rate_to_cad: row.fx_rate_to_cad == null ? null : Number(row.fx_rate_to_cad),
     notes: row.notes,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    security: security
-      ? {
-          id: String(security.id),
-          ticker: security.ticker,
-          yahoo_symbol: security.yahoo_symbol,
-          name: security.name,
-          asset_type: security.asset_type,
-          quote_currency: security.quote_currency,
-        }
-      : undefined,
+    security: security ? mapSecurity(security) : undefined,
     account_name: account?.account_name,
   }
 }
@@ -156,54 +149,21 @@ function validateUpdateInput(input: UpdateInvestmentTransactionInput): void {
 
 export async function getInvestmentTransactions(input?: {
   accountTypeId?: string
-  securityId?: string
   startDate?: string
   endDate?: string
-  limit?: number
 }): Promise<InvestmentTransaction[]> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   let query = supabase
     .from('investment_transactions')
-    .select(`
-      id,
-      user_id,
-      account_type_id,
-      security_id,
-      transaction_type,
-      trade_date,
-      quantity,
-      unit_price,
-      fees,
-      trade_currency,
-      fx_rate_to_cad,
-      notes,
-      created_at,
-      updated_at,
-      investment_securities (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      ),
-      account_types (
-        account_name
-      )
-    `)
-    .eq('user_id', resolvedUserId)
+    .select(transactionProjection)
+    .eq('user_id', userId)
     .order('trade_date', { ascending: false })
     .order('created_at', { ascending: false })
 
   if (input?.accountTypeId) {
     query = query.eq('account_type_id', Number(input.accountTypeId))
-  }
-
-  if (input?.securityId) {
-    query = query.eq('security_id', Number(input.securityId))
   }
 
   if (input?.startDate) {
@@ -212,10 +172,6 @@ export async function getInvestmentTransactions(input?: {
 
   if (input?.endDate) {
     query = query.lte('trade_date', toIsoDate(input.endDate))
-  }
-
-  if (input?.limit != null) {
-    query = query.limit(input.limit)
   }
 
   const { data, error } = await query
@@ -229,9 +185,8 @@ export async function createInvestmentTransaction(
 ): Promise<InvestmentTransaction> {
   validateCreateInput(input)
 
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
-  await assertInvestmentAccountOwnership(input.account_type_id, resolvedUserId)
+  const userId = await requireUserId()
+  await assertInvestmentAccountOwnership(input.account_type_id, userId)
 
   const security = await getOrCreateSecurityByTicker({
     ticker: input.ticker,
@@ -243,7 +198,7 @@ export async function createInvestmentTransaction(
   const { data, error } = await supabase
     .from('investment_transactions')
     .insert({
-      user_id: resolvedUserId,
+      user_id: userId,
       account_type_id: Number(input.account_type_id),
       security_id: Number(security.id),
       transaction_type: input.transaction_type,
@@ -255,33 +210,7 @@ export async function createInvestmentTransaction(
       fx_rate_to_cad: input.fx_rate_to_cad ?? null,
       notes: input.notes?.trim() || null,
     })
-    .select(`
-      id,
-      user_id,
-      account_type_id,
-      security_id,
-      transaction_type,
-      trade_date,
-      quantity,
-      unit_price,
-      fees,
-      trade_currency,
-      fx_rate_to_cad,
-      notes,
-      created_at,
-      updated_at,
-      investment_securities (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      ),
-      account_types (
-        account_name
-      )
-    `)
+    .select(transactionProjection)
     .single()
 
   if (error) throw error
@@ -295,21 +224,8 @@ export async function updateInvestmentTransaction(
 ): Promise<InvestmentTransaction> {
   validateUpdateInput(input)
 
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
-
-  const { data: existing, error: existingError } = await supabase
-    .from('investment_transactions')
-    .select('id, user_id')
-    .eq('id', Number(transactionId))
-    .eq('user_id', resolvedUserId)
-    .maybeSingle()
-
-  if (existingError) throw existingError
-  if (!existing) {
-    throw new Error('Investment transaction not found')
-  }
 
   const updates: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
@@ -344,51 +260,25 @@ export async function updateInvestmentTransaction(
     .from('investment_transactions')
     .update(updates)
     .eq('id', Number(transactionId))
-    .eq('user_id', resolvedUserId)
-    .select(`
-      id,
-      user_id,
-      account_type_id,
-      security_id,
-      transaction_type,
-      trade_date,
-      quantity,
-      unit_price,
-      fees,
-      trade_currency,
-      fx_rate_to_cad,
-      notes,
-      created_at,
-      updated_at,
-      investment_securities (
-        id,
-        ticker,
-        yahoo_symbol,
-        name,
-        asset_type,
-        quote_currency
-      ),
-      account_types (
-        account_name
-      )
-    `)
-    .single()
+    .eq('user_id', userId)
+    .select(transactionProjection)
+    .maybeSingle()
 
   if (error) throw error
+  if (!data) throw new Error('Investment transaction not found')
 
   return mapRow(data as InvestmentTransactionRow)
 }
 
 export async function deleteInvestmentTransaction(transactionId: string): Promise<{ success: boolean }> {
-  const { userId } = await auth()
-  const resolvedUserId = requireUserId(userId)
+  const userId = await requireUserId()
   const supabase = createServerSupabaseClient()
 
   const { error } = await supabase
     .from('investment_transactions')
     .delete()
     .eq('id', Number(transactionId))
-    .eq('user_id', resolvedUserId)
+    .eq('user_id', userId)
 
   if (error) throw error
 

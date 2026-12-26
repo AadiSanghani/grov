@@ -20,7 +20,7 @@ registerHooks({
   },
 })
 
-const { warmInvestmentMarketCaches, refreshQuoteAndRecentHistory } = await import('../lib/investments/market-data.ts')
+const { warmMarketCacheForSecurity, refreshQuoteAndRecentHistory } = await import('../lib/investments/market-data.ts')
 const security = { id: '1', ticker: 'A', yahoo_symbol: 'A', quote_currency: 'USD', name: null, asset_type: 'stock' }
 const today = '2026-06-16'
 
@@ -67,7 +67,7 @@ for (const scenario of ['fresh', 'extended', 'provider failure', 'write failure'
         } },
       })
       const options = { supabaseClient: client }
-      const result = warm ? warmInvestmentMarketCaches([security], options) : refreshQuoteAndRecentHistory(security, options)
+      const result = warm ? warmMarketCacheForSecurity(security, options) : refreshQuoteAndRecentHistory(security, options)
       if (scenario === 'initial read failure') await assert.rejects(result, { message: 'read failed' })
       else assert.deepEqual(await result, warm ? undefined : { quoteUpdated: true, historyPoints: scenario === 'extended' ? 2 : 1 })
 

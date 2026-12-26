@@ -5,7 +5,10 @@ import { getInvestmentRealizedData } from '@/lib/investments/portfolio'
 import { createServerSupabaseClient } from '@/ssr/client'
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'investor' }) }))
-vi.mock('@/ssr/client', () => ({ createServerSupabaseClient: vi.fn() }))
+vi.mock(import('@/ssr/client'), async (importOriginal) => ({
+  ...await importOriginal(),
+  createServerSupabaseClient: vi.fn(),
+}))
 
 const buy = {
   id: 1, user_id: 'investor', account_type_id: 7, security_id: 1, transaction_type: 'BUY',
