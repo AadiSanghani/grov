@@ -17,7 +17,7 @@ function page(rows: unknown[], count = rows.length) {
 
 const summary = { ...trip, start_date: null, end_date: null, updated_at: null, total_spend: 12, transaction_count: 1, largest_expense: 12, days: 1 }
 
-function useFixtureFetch(fetch: typeof globalThis.fetch) {
+function mockFixtureFetch(fetch: typeof globalThis.fetch) {
   const client = createClient('https://example.test', 'test-key', {
     accessToken: async () => 'fixture',
     global: { fetch },
@@ -32,7 +32,7 @@ test('list rejects a missing RPC and retries the same authenticated request afte
     }, { status: 404 }))
     .mockResolvedValueOnce(page([summary], 1))
     .mockResolvedValueOnce(Response.json([], { headers: { 'Content-Range': '0-0/1' } }))
-  useFixtureFetch(fetch)
+  mockFixtureFetch(fetch)
 
   await expect(getTripsWithMetrics()).rejects.toMatchObject({ code: 'PGRST202' })
   expect(await getTripsWithMetrics()).toMatchObject([{ id: '1', metrics: {
@@ -52,14 +52,14 @@ test.each([
   [401, 'PGRST301'], [403, '42501'], [500, '57014'], [404, 'PGRST205'],
 ])('list propagates HTTP %i (%s) without reading other endpoints', async (status, code) => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ code, message: 'fixture error' }, { status }))
-  useFixtureFetch(fetch)
+  mockFixtureFetch(fetch)
   await expect(getTripsWithMetrics()).rejects.toMatchObject({ code })
   expect(fetch).toHaveBeenCalledTimes(1)
 })
 
 test('list rejects a dropped response and malformed successful data as a whole', async () => {
   const fetch = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed'))
-  useFixtureFetch(fetch)
+  mockFixtureFetch(fetch)
   await expect(getTripsWithMetrics()).rejects.toMatchObject({ message: expect.stringContaining('fetch failed') })
 
   for (const invalid of [
@@ -76,41 +76,65 @@ test('list rejects a dropped response and malformed successful data as a whole',
   expect(fetch).toHaveBeenCalledTimes(7)
 })
 
-test('detail reads the owned trip, links and transactions with their scopes', async () => {
-  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+function respond(trips: Response[], links: Response[]) {
+  const requests: URLSearchParams[] = []
+  mockFixtureFetch(async (input) => {
     const url = new URL(String(input))
     const params = url.searchParams
+    requests.push(params)
     expect(params.get('user_id')).toBe('eq.owner')
-    switch (url.pathname) {
-      case '/rest/v1/trips':
-        expect(params.get('id')).toBe('eq.1')
-        return Response.json(trip)
-      case '/rest/v1/trip_transactions':
-        expect(params.get('trip_id')).toBe('eq.1')
-        return Response.json([{ trip_id: 1, transaction_id: 10 }])
-      case '/rest/v1/transactions':
-        expect(params.get('id')).toBe('in.(10)')
-        return Response.json([transaction])
-      default:
-        throw new Error('Unexpected detail request')
-    }
+    if (url.pathname === '/rest/v1/trips') return trips.shift()!
+    expect(url.pathname).toBe('/rest/v1/trip_transactions')
+    expect(params.get('select')).toBe('id,transactions!trip_transactions_transaction_id_fkey(*)')
+    expect(params.get('transactions.user_id')).toBe('eq.owner')
+    expect(params.get('order')).toBe('id.asc')
+    return links.shift()!
   })
-  useFixtureFetch(fetch)
+  return requests
+}
+
+test('detail reads trip and scoped links in two requests and sorts visible children across links', async () => {
+  const requests = respond([Response.json(trip)], [page([
+    { id: 1, trip_id: 1, transactions: transaction },
+    { id: 2, trip_id: 1, transactions: null }, // Foreign child fails the embedded filter.
+    { id: 3, trip_id: 1 }, // Missing child.
+    { id: 4, trip_id: 1, transactions: { ...transaction, id: 11, date: '2025-02-01' } },
+    { id: 5, trip_id: 1, transactions: { ...transaction, id: 9 } },
+  ])])
   const detail = await getTripDetail(1)
   expect(detail.trip.id).toBe('1')
-  expect(detail.transactions.map(tx => tx.id)).toEqual(['10'])
-  expect(detail.metrics).toMatchObject({ totalSpend: 12, transactionCount: 1, avgPerDay: 12, largestExpense: 12 })
-  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(requests).toHaveLength(2)
+  expect(requests.find(p => p.has('trip_id'))?.get('trip_id')).toBe('eq.1')
+  expect(requests.find(p => p.has('id'))?.get('id')).toBe('eq.1')
+  expect(detail.transactions.map(t => t.id)).toEqual(['11', '9', '10'])
+  expect(detail.metrics).toMatchObject({ transactionCount: 3, totalSpend: 36, avgPerDay: 18, largestExpense: 12 })
+})
+
+test('detail advances past a capped page of invisible links', async () => {
+  const requests = respond([Response.json(trip)], [
+    page([{ id: 7, trip_id: 1, transactions: null }], 2),
+    page([{ id: 8, trip_id: 1, transactions: transaction }]), page([]),
+  ])
+  expect((await getTripDetail(1)).metrics.totalSpend).toBe(12)
+  expect(requests.filter(p => p.has('trip_id')).map(p => p.get('id'))).toEqual([null, 'gt.7', 'gt.8'])
+})
+
+test('a failed link continuation rejects the entire read', async () => {
+  respond([Response.json(trip)], [
+    page([{ id: 1, trip_id: 1, transactions: transaction }], 2),
+    Response.json({ message: 'links unavailable' }, { status: 400 }),
+  ])
+  await expect(getTripDetail(1)).rejects.toMatchObject({ message: 'links unavailable' })
 })
 
 test('a missing owned trip rejects detail', async () => {
-  useFixtureFetch(async input => Response.json(String(input).includes('/trips?') ? null : []))
+  mockFixtureFetch(async input => Response.json(String(input).includes('/trips?') ? null : []))
   await expect(getTripDetail(1)).rejects.toThrow('Trip not found')
 })
 
 test('invalid IDs and signed-out reads reject before sending a query', async () => {
   const fetch = vi.fn()
-  useFixtureFetch(fetch)
+  mockFixtureFetch(fetch)
   await expect(getTripDetail(-1)).rejects.toThrow('Invalid trip id')
   session.userId = null
   try {
