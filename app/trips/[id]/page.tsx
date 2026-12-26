@@ -19,13 +19,7 @@ import { toast } from "sonner"
 import { PageLayout } from "@/components/page-layout"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
+import { TripTransactionPicker } from "@/components/trip-transaction-picker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { TripDialog, toTripDialogValues } from "@/components/trip-dialog"
 import { TripSharedLedger } from "@/components/trip-shared-ledger"
@@ -36,15 +30,11 @@ import { getCategories } from "@/lib/categories"
 import {
   deleteTrip,
   getTripDetail,
-  getTravelTransactionsForTrip,
-  setTripTravelTransactions,
   updateTrip,
 } from "@/lib/trips"
 import { getTripSharedLedger } from "@/lib/trip-shared-ledger"
 import { type Category } from "@/lib/categories"
 import { findCategoryByValue, getSpendingAmount, isReimbursementTransaction } from "@/lib/utils"
-
-type TripTravelCandidate = Awaited<ReturnType<typeof getTravelTransactionsForTrip>>[number]
 
 export default function TripDetailPage() {
   const { id: tripId } = useParams<{ id: string }>()
@@ -55,11 +45,6 @@ export default function TripDetailPage() {
   const requestId = useRef(0)
   const [editOpen, setEditOpen] = useState(false)
   const [actionsOpen, setActionsOpen] = useState(false)
-  const [associateOpen, setAssociateOpen] = useState(false)
-  const [savingAssociations, setSavingAssociations] = useState(false)
-  const [associationSearch, setAssociationSearch] = useState("")
-  const [travelCandidates, setTravelCandidates] = useState<TripTravelCandidate[]>([])
-  const [selectedAssociationIds, setSelectedAssociationIds] = useState<string[]>([])
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof getTripDetail>> | null>(null)
   const [sharedLedger, setSharedLedger] = useState<Awaited<ReturnType<typeof getTripSharedLedger>> | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
@@ -102,35 +87,6 @@ export default function TripDetailPage() {
     }))
   }, [detail])
 
-  const filteredTravelCandidates = useMemo(() => {
-    const search = associationSearch.trim().toLowerCase()
-    if (!search) return travelCandidates
-    return travelCandidates.filter(({ transaction }) => {
-      const dateLabel = format(transaction.date, "MMM d, yyyy").toLowerCase()
-      return (
-        transaction.merchant.toLowerCase().includes(search) ||
-        dateLabel.includes(search)
-      )
-    })
-  }, [associationSearch, travelCandidates])
-
-  const loadTravelCandidates = useCallback(async () => {
-    try {
-      const rows = await getTravelTransactionsForTrip(tripId)
-      setTravelCandidates(rows)
-      setSelectedAssociationIds(
-        rows
-          .filter((row) => row.associated && row.transaction.id)
-          .map((row) => row.transaction.id as string)
-      )
-    } catch (error) {
-      console.error("Failed to load travel candidates:", error)
-      toast.error("Failed to load travel transactions")
-      setTravelCandidates([])
-      setSelectedAssociationIds([])
-    }
-  }, [tripId])
-
   if (loading && detail?.trip.id !== tripId) {
     return (
       <PageLayout title="Trip" description="Loading trip details…">
@@ -165,15 +121,7 @@ export default function TripDetailPage() {
       description={formatTripDateRange(trip.start_date, trip.end_date)}
       action={
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={async () => {
-              setAssociateOpen(true)
-              await loadTravelCandidates()
-            }}
-          >
-            Associate transactions
-          </Button>
+          <TripTransactionPicker key={tripId} tripId={tripId} onSaved={loadData} />
           <Popover open={actionsOpen} onOpenChange={setActionsOpen}>
             <PopoverTrigger asChild>
               <Button variant="outline" size="icon" aria-label="Trip actions">
@@ -383,110 +331,6 @@ export default function TripDetailPage() {
         }}
       />
 
-      <Dialog
-        open={associateOpen}
-        onOpenChange={(nextOpen) => {
-          setAssociateOpen(nextOpen)
-          if (!nextOpen) {
-            setAssociationSearch("")
-          }
-        }}
-      >
-        <DialogContent className="max-w-[760px]">
-          <DialogHeader>
-            <DialogTitle>Associate Travel Transactions</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Pick transactions categorized as Travel to include in this trip.
-            </p>
-
-            <Input
-              placeholder="Search merchant or date…"
-              value={associationSearch}
-              onChange={(e) => setAssociationSearch(e.target.value)}
-            />
-
-            <div className="max-h-[360px] space-y-2 overflow-y-auto rounded-md border p-2">
-              {filteredTravelCandidates.length === 0 ? (
-                <p className="py-10 text-center text-sm text-muted-foreground">
-                  No Travel transactions found.
-                </p>
-              ) : (
-                filteredTravelCandidates.map(({ transaction }) => {
-                  const transactionId = transaction.id as string
-                  const checked = selectedAssociationIds.includes(transactionId)
-                  return (
-                    <label
-                      key={transactionId}
-                      className="grid cursor-pointer grid-cols-[auto_8.5rem_minmax(0,1fr)_7.5rem] items-center gap-3 rounded-md border px-3 py-2 hover:bg-muted/30"
-                    >
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-primary"
-                        checked={checked}
-                        onChange={(e) => {
-                          const isChecked = e.currentTarget.checked
-                          setSelectedAssociationIds((prev) => {
-                            if (isChecked) {
-                              return prev.includes(transactionId) ? prev : [...prev, transactionId]
-                            }
-                            return prev.filter((id) => id !== transactionId)
-                          })
-                        }}
-                      />
-                      <span className="text-sm text-muted-foreground">
-                        {format(transaction.date, "MMM d, yyyy")}
-                      </span>
-                      <span className="truncate text-sm font-medium">{transaction.merchant}</span>
-                      <span className="text-right text-sm font-semibold">
-                        {formatCurrency(getSpendingAmount(transaction))}
-                      </span>
-                    </label>
-                  )
-                })
-              )}
-            </div>
-
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                {selectedAssociationIds.length} selected
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setAssociateOpen(false)}
-                  disabled={savingAssociations}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  disabled={savingAssociations}
-                  onClick={async () => {
-                    setSavingAssociations(true)
-                    try {
-                      await setTripTravelTransactions(tripId, selectedAssociationIds)
-                      toast.success("Trip transactions updated")
-                      setAssociateOpen(false)
-                      await loadData()
-                    } catch (error) {
-                      console.error("Failed to update trip transactions:", error)
-                      toast.error("Failed to update trip transactions")
-                    } finally {
-                      setSavingAssociations(false)
-                    }
-                  }}
-                >
-                  Save associations
-                </Button>
-              </div>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </PageLayout>
   )
 }
