@@ -259,21 +259,23 @@ export async function getAccountGrowthHistory(
     throw new Error('User not authenticated')
   }
 
-  const balances: Array<{ date: string; balance_amount: number | string }> = []
-  for await (const page of readPages<{ date: string; balance_amount: number | string }>((after, limit) => {
+  const windowDays = (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000 + 1
+  const history: Array<{ date: string; balance: number }> = []
+  const pages = readPages<{ date: string; balance_amount: number | string }>((after, limit) => {
+    // One balance per account/date: the inclusive span covers all changes and the opening row.
+    const remaining = Number.isInteger(windowDays) ? Math.max(1, windowDays - history.length) : limit
     const query = supabase.from('account_daily_balances').select('date, balance_amount')
       .eq('user_id', userId).eq('account_id', accountId).lte('date', endDate)
-      .order('date', { ascending: true }).limit(limit)
-    return after ? query.gt('date', after.date) : query
-  })) {
-    balances.push(...page)
+      .order('date', { ascending: false }).limit(Math.min(limit, remaining))
+    return after ? query.lt('date', after.date) : query
+  })
+  readHistory: for await (const page of pages) {
+    for (const row of page) {
+      history.push({ date: row.date, balance: Number(row.balance_amount) })
+      if (row.date <= startDate) break readHistory
+    }
   }
-  if (balances.length === 0) return []
-
-  const history = balances.map((row) => ({
-    date: row.date,
-    balance: Number(row.balance_amount),
-  }))
+  history.reverse()
 
   const firstHistoryDate = history[0]?.date
   if (!firstHistoryDate) return []
