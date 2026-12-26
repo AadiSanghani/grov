@@ -80,7 +80,7 @@ export function EditAccountDialog({ open, onOpenChange, account, onAfterSave }: 
         name: name.trim(),
         type: accountType,
         subtype,
-        balance: balanceValue,
+        ...(balanceValue !== account.balance && { balance: balanceValue }),
       })
 
       await onAfterSave()
