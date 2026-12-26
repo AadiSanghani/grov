@@ -1,6 +1,7 @@
 'use server'
 
 import { format, subMonths, subYears } from 'date-fns'
+import { createServerSupabaseClient } from '@/ssr/client'
 import { getInvestmentAccounts } from '@/lib/investments/accounts'
 import { getBenchmarkSeriesCad } from '@/lib/investments/benchmark'
 import { createFxToCadResolver } from '@/lib/investments/fx-resolver'
@@ -28,6 +29,7 @@ import {
   addDays,
   CAD_CURRENCY,
   getDateInterval,
+  normalizeCurrency,
   normalizeToBase100,
   round2,
   toAllocationSlices,
@@ -466,6 +468,24 @@ export async function getInvestmentAllocationData(input?: {
   }
 }
 
+// Preserve the series loader's cache writes with one indexed read when its rates are unused.
+async function warmUnusedFxToCadSeries(currency: string, start: string, end: string): Promise<void> {
+  const supabase = createServerSupabaseClient()
+  const { data: earliest, error } = await supabase
+    .from('investment_fx_rates_cache')
+    .select('rate_date')
+    .eq('base_currency', currency)
+    .eq('quote_currency', CAD_CURRENCY)
+    .lte('rate_date', end)
+    .order('rate_date', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  if (!earliest || earliest.rate_date > start) {
+    await getFxRate(currency, CAD_CURRENCY, earliest ? start : end, { supabaseClient: supabase })
+  }
+}
+
 export async function getInvestmentRealizedData(input?: {
   accountTypeId?: string
   ticker?: string
@@ -478,7 +498,10 @@ export async function getInvestmentRealizedData(input?: {
     endDate: input?.endDate ? toIsoDate(input.endDate) : undefined,
   })
 
-  if (!transactions.some((tx) => tx.transaction_type === 'SELL')) {
+  const soldPositions = new Set(transactions
+    .filter((tx) => tx.transaction_type === 'SELL')
+    .map((tx) => makePositionKey(tx.account_type_id, tx.security_id)))
+  if (soldPositions.size === 0) {
     return {
       rows: [],
       totals: { proceeds_cad: 0, cost_basis_cad: 0, realized_pnl_cad: 0 },
@@ -487,25 +510,41 @@ export async function getInvestmentRealizedData(input?: {
 
   const securityById = buildSecurityMap(transactions)
 
-  const fxCurrencies = new Set<string>()
+  const soldTransactions: InvestmentTransaction[] = []
+  const soldCurrencies = new Set<string>()
+  const heldCurrencies = new Set<string>()
+  const tradeCurrencies = new Set<string>()
   for (const tx of transactions) {
-    const currency = tx.trade_currency.trim().toUpperCase()
-    if (currency !== CAD_CURRENCY) {
-      fxCurrencies.add(currency)
-    }
+    const sold = soldPositions.has(makePositionKey(tx.account_type_id, tx.security_id))
+    if (sold) soldTransactions.push(tx)
+    const currencies = sold ? soldCurrencies : heldCurrencies
+    const trade = normalizeCurrency(tx.trade_currency)
+    const security = tx.security ?? securityById.get(tx.security_id)
+    currencies.add(trade)
+    currencies.add(normalizeCurrency(security?.quote_currency ?? trade))
+    if (trade !== CAD_CURRENCY) tradeCurrencies.add(trade)
   }
 
+  const valuationDate = todayDate()
   const dateBounds = transactions.reduce(
     (acc, tx) => ({
       start: tx.trade_date < acc.start ? tx.trade_date : acc.start,
       end: tx.trade_date > acc.end ? tx.trade_date : acc.end,
     }),
-    { start: todayDate(), end: todayDate() },
+    { start: valuationDate, end: valuationDate },
   )
+
+  // Scalar lookups can prime later rates. Prune only when every held lookup is covered by a series.
+  const keepFullLedger = dateBounds.end > toIsoDate(new Date()) ||
+    [...heldCurrencies].some((currency) => currency !== CAD_CURRENCY && !tradeCurrencies.has(currency))
 
   const prefetchedFxByCurrency = new Map<string, Map<string, number>>()
   await Promise.all(
-    Array.from(fxCurrencies).map(async (currency) => {
+    [...tradeCurrencies].map(async (currency) => {
+      if (!keepFullLedger && !soldCurrencies.has(currency)) {
+        await warmUnusedFxToCadSeries(currency, dateBounds.start, dateBounds.end)
+        return
+      }
       const series = await getFxRateSeries(currency, 'CAD', dateBounds.start, dateBounds.end)
       prefetchedFxByCurrency.set(currency, series)
     }),
@@ -514,11 +553,11 @@ export async function getInvestmentRealizedData(input?: {
   const fxToCadResolver = createFxToCadResolver(prefetchedFxByCurrency, getFxRate)
 
   const { realizedRows } = await deriveHoldingsAndRealized({
-    transactions,
+    transactions: keepFullLedger ? transactions : soldTransactions,
     securityById,
     quoteBySecurityId: new Map(),
     fxToCadResolver,
-    valuationDate: todayDate(),
+    valuationDate,
   })
 
   const filtered = realizedRows.filter((row) => {
