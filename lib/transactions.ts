@@ -169,11 +169,15 @@ export async function updateTransaction(id: string, data: Omit<Partial<Transacti
 }) {
   const supabase = createServerSupabaseClient()
   const userId = await requireUserId()
-  const { data: existing, error: fetchError } = await supabase.from('transactions').select('*').eq('id', id).eq('user_id', userId).single()
-  if (fetchError) throw fetchError
-
-  const type = (data.transaction_type || existing.transaction_type) as 'outgoing' | 'incoming' | 'transfer'
-  const category = data.category ?? existing.category
+  let { transaction_type: type, category, incoming_subtype: subtype } = data
+  if (!type || (type === 'incoming' && (subtype == null || category == null))) {
+    const { data: existing, error } = await supabase.from('transactions')
+      .select('transaction_type,category,incoming_subtype').eq('id', id).eq('user_id', userId).single()
+    if (error) throw error
+    type ||= existing.transaction_type
+    category ??= existing.category
+    subtype ??= existing.incoming_subtype
+  }
   const row: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (data.transaction_type) row.transaction_type = data.transaction_type
   if (data.amount !== undefined) row.amount = data.amount
@@ -188,7 +192,7 @@ export async function updateTransaction(id: string, data: Omit<Partial<Transacti
   if (data.source_type !== undefined) row.source_type = data.source_type
 
   if (type === 'incoming') {
-    row.incoming_subtype = normalizeIncomingSubtype(data.incoming_subtype ?? existing.incoming_subtype, category)
+    row.incoming_subtype = normalizeIncomingSubtype(subtype, category)
     row.spending_amount = null
     row.to_account_type_id = null
   } else if (type === 'transfer') {
