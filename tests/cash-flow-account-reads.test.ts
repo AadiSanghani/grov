@@ -43,3 +43,19 @@ it('rejects the report when a remaining account page disappears', async () => {
   }
   expect(accountQueries[1].searchParams.get('id')).toBe('gt.7')
 })
+
+it('returns graph and metric totals without serializing private input fields', async () => {
+  auth.mockResolvedValue({ userId: 'private-owner' })
+  vi.stubGlobal('fetch', async (input: string) => {
+    const url = new URL(input)
+    const rows = url.pathname.endsWith('/transactions') ? [{
+      id: 1, user_id: 'private-owner', transaction_type: 'outgoing', amount: 12.34,
+      category: 'Coffee', merchant: 'private-merchant', date: '2026-01-01', notes: 'private-note',
+    }] : []
+    return Response.json(rows, { headers: { 'content-range': rows.length ? '0-0/1' : '*/0' } })
+  })
+  const report = await getCashFlowReport('2026-01-01', '2026-12-31')
+  expect(Object.keys(report).sort()).toEqual(['graph', 'summary'])
+  expect(report.summary.spending).toBe(12.34)
+  expect(JSON.stringify(report)).not.toMatch(/private-/)
+})
