@@ -9,7 +9,6 @@ import {
   type TripSharedEntry,
   type TripSharedLedgerSummary,
 } from './types'
-import { createTransaction } from './transactions'
 import { parseLocalDate, toDateOnlyString } from './utils'
 import { parseTripCsv } from './splitwise'
 import { buildImportRows } from './trip-import-drafts'
@@ -112,26 +111,6 @@ function isMissingSharedLedgerTableError(error: unknown): boolean {
   return code === 'PGRST205' || message.includes('trip_shared_entries') || message.includes('trip_import_batches')
 }
 
-async function linkTripTransaction(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string,
-  tripId: number,
-  transactionId: string | number | undefined
-) {
-  if (transactionId == null) return
-  const { error } = await supabase
-    .from('trip_transactions')
-    .upsert(
-      {
-        user_id: userId,
-        trip_id: tripId,
-        transaction_id: Number(transactionId),
-      },
-      { onConflict: 'trip_id,transaction_id' }
-    )
-  if (error) throw error
-}
-
 export async function importTripCsv(input: ImportTripCsvInput) {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
@@ -154,70 +133,21 @@ export async function createManualSharedExpense(input: CreateManualSharedExpense
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
 
-  const tripId = toNumericTripId(input.tripId)
-  await ensureTripOwnership(supabase, userId, tripId)
-
-  if (input.myShare < 0 || input.totalCost <= 0 || input.myShare > input.totalCost) {
-    throw new Error('Amounts are invalid')
-  }
-  if (input.paidBy === 'me' && !input.accountId) {
-    throw new Error('Account is required when you paid')
-  }
-
-  const date = toDateOnlyString(input.date)
   const paidByMe = input.paidBy === 'me'
-  const selfNet = paidByMe ? input.totalCost - input.myShare : -input.myShare
-
-  const { data: entry, error } = await supabase
-    .from('trip_shared_entries')
-    .insert({
-      user_id: userId,
-      trip_id: tripId,
-      source: 'manual',
-      entry_kind: 'expense',
-      date,
-      description: input.description.trim(),
-      splitwise_category: 'Manual',
-      grov_category: input.grovCategory,
-      total_cost: input.totalCost,
-      currency: input.currency || 'CAD',
-      self_net: selfNet,
-      self_share: input.myShare,
-      payer_names: paidByMe ? ['Me'] : ['Friend'],
-      participant_amounts: { Me: selfNet },
-      posting_status: paidByMe || input.myShare > MONEY_TOLERANCE ? 'posted' : 'ignored',
-    })
-    .select('*')
-    .single()
-
-  if (error || !entry) throw error ?? new Error('Failed to create shared expense')
-
-  if (paidByMe || input.myShare > MONEY_TOLERANCE) {
-    const transaction = await createTransaction({
-      transaction_type: 'outgoing',
-      amount: paidByMe ? input.totalCost : input.myShare,
-      merchant: input.description.trim(),
-      date,
-      account_type_id: paidByMe ? input.accountId ?? null : null,
-      category: input.grovCategory,
-      notes: input.notes || 'Manual trip shared expense',
-      spending_amount: input.myShare,
-      affects_balance: paidByMe,
-      trip_id: String(tripId),
-      trip_entry_id: String(entry.id),
-      source_type: 'trip_shared_expense',
-    })
-
-    await supabase
-      .from('trip_shared_entries')
-      .update({ transaction_id: Number(transaction.id), updated_at: new Date().toISOString() })
-      .eq('id', entry.id)
-      .eq('user_id', userId)
-
-    await linkTripTransaction(supabase, userId, tripId, transaction.id)
-  }
-
-  return mapEntry(entry as TripSharedEntryRow)
+  const { data, error } = await supabase.rpc('create_manual_shared_expense', {
+    p_trip: toNumericTripId(input.tripId),
+    p_date: toDateOnlyString(input.date),
+    p_description: input.description.trim(),
+    p_paid_by_me: paidByMe,
+    p_total: input.totalCost,
+    p_share: input.myShare,
+    p_currency: input.currency || 'CAD',
+    p_category: input.grovCategory,
+    p_account: paidByMe ? input.accountId || null : null,
+    p_notes: input.notes || 'Manual trip shared expense',
+  })
+  if (error || !data) throw new Error(error?.message ?? 'Failed to create shared expense')
+  return mapEntry(data as TripSharedEntryRow)
 }
 
 export async function getTripSharedLedger(tripIdInput: string | number): Promise<{
