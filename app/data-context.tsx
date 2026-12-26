@@ -1,6 +1,7 @@
 "use client"
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { useAuth } from "@clerk/nextjs"
 import { type Merchant } from "@/lib/types"
 import { getMerchants, createMerchant } from "@/lib/merchants"
 
@@ -19,19 +20,40 @@ export function useDataContext() {
   return ctx
 }
 
-export function DataProvider({ children }: { children: React.ReactNode }) {
+interface DataProviderProps {
+  children: React.ReactNode
+  ledgerOpen: boolean
+}
+
+export function DataProvider(props: DataProviderProps) {
+  const { sessionId } = useAuth()
+  return <SessionDataProvider key={sessionId} {...props} />
+}
+
+function SessionDataProvider({ children, ledgerOpen }: DataProviderProps) {
   const [merchants, setMerchants] = useState<Merchant[]>([])
+  const requested = useRef(false)
 
   useEffect(() => {
-    async function loadData() {
+    if (!ledgerOpen || requested.current) return
+    requested.current = true
+    async function loadMerchants() {
       try {
-        setMerchants(await getMerchants())
+        const rows = await getMerchants()
+        setMerchants((current) => {
+          if (!current.length) return rows
+          // Keep merchants created while the initial read was pending.
+          const names = new Set(current.map(m => m.name.toLowerCase()))
+          return [...current, ...rows.filter(m => !names.has(m.name.toLowerCase()))]
+            .sort((a, b) => a.name.localeCompare(b.name))
+        })
       } catch (error) {
-        console.error("Failed to load data context:", error)
+        requested.current = false
+        console.error("Failed to load merchants:", error)
       }
     }
-    loadData()
-  }, [])
+    void loadMerchants()
+  }, [ledgerOpen])
 
   const addMerchant = useCallback(async (name: string): Promise<Merchant> => {
     const newMerchant = await createMerchant(name)
