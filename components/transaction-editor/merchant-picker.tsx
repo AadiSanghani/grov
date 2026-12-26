@@ -26,14 +26,16 @@ export function MerchantPicker({ names, value, onChange }: MerchantPickerProps) 
           onKeyDown={picker.onTriggerKeyDown}
           className="w-full justify-between font-normal"
         >
-          {value || "Search merchants…"}
+          <span className="w-0 flex-1 truncate text-left" title={value || undefined}>
+            {value || "Search merchants…"}
+          </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
         aria-label="Choose merchant"
         onOpenAutoFocus={picker.onOpenAutoFocus}
-        className="w-(--radix-popover-trigger-width) p-0"
+        className="flex max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) flex-col p-0"
         align="start"
       >
         <MerchantResults
@@ -103,11 +105,11 @@ function MerchantResults({ names, value, onChange, inputRef, onSelect }: Merchan
         next = event.metaKey ? 0 : active - 1
         break
       case "PageDown":
-        next = active + VISIBLE_ROWS
+      case "PageUp": {
+        const pageRows = Math.max(1, Math.floor(list.current!.clientHeight / ROW_HEIGHT))
+        next = event.key === "PageDown" ? active + pageRows : active - pageRows
         break
-      case "PageUp":
-        next = active - VISIBLE_ROWS
-        break
+      }
       case "Home":
         next = 0
         break
@@ -167,7 +169,7 @@ function MerchantResults({ names, value, onChange, inputRef, onSelect }: Merchan
 
   return (
     <>
-      <div className="flex h-9 items-center gap-2 border-b px-3">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3">
         <Search className="size-4 shrink-0 opacity-50" />
         <input
           ref={inputRef}
@@ -198,6 +200,8 @@ function MerchantResults({ names, value, onChange, inputRef, onSelect }: Merchan
         aria-label="Merchants"
         className="overflow-y-auto overscroll-contain"
         style={{ maxHeight: ROW_HEIGHT * VISIBLE_ROWS }}
+        // This list lives in a portal outside the dialog's touch-scroll lock.
+        onTouchMove={event => event.stopPropagation()}
         onScroll={event => setFirstVisible(Math.floor(event.currentTarget.scrollTop / ROW_HEIGHT))}
       >
         <div className="relative" style={{ height: options.length * ROW_HEIGHT }}>
