@@ -13,8 +13,8 @@ registerHooks({
     if (name === '@/ssr/client') {
       return mockModule('export function createServerSupabaseClient() { throw Error("Expected injected client") }')
     }
-    if (name === '@/lib/investments/utils') {
-      return { url: new URL('../lib/investments/utils.ts', import.meta.url).href, shortCircuit: true }
+    if (name.startsWith('@/lib/')) {
+      return { url: new URL('../' + name.slice(2) + '.ts', import.meta.url).href, shortCircuit: true }
     }
     return next(name, context)
   },
