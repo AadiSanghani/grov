@@ -67,6 +67,8 @@ npm run lint    # ESLint
 
 SQL migrations live under [`supabase/migrations/`](supabase/migrations/). Apply them to your Supabase database (CLI, dashboard SQL, or CI) so the app schema matches the code.
 
+Dashboard spending requires `20261226131641_dashboard_spending_totals.sql` before deploying the app. Its read RPC aggregates outgoing transactions for the requested comparison windows under the caller’s existing permissions.
+
 The paginated transaction ledger requires `20261031192259_transaction_ledger_pagination.sql` before deploying the app. It adds user/date and user/account/date indexes and the `get_transaction_ledger` read RPC. The RPC runs with the caller's permissions, uses the Clerk JWT subject, and retains transaction RLS. It returns up to 50 rows per request while computing count and financial summaries over all matching transactions in the same database statement.
 
 Filters and sorting run in Postgres. Search is debounced by 250 ms; changing a filter resets to page one. Pages are stored in the URL for Back/Forward navigation. Offset pagination supports direct page links; very deep pages still scan skipped matching rows. Concurrent inserts/deletes between page requests can shift page boundaries; each individual page and its totals share one statement snapshot.
