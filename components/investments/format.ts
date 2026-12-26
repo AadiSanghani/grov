@@ -1,19 +1,22 @@
+let lastCurrencyFormatter: { currency: string; formatter: Intl.NumberFormat } | undefined
+
 export function formatCurrencyCad(amount: number): string {
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency',
-    currency: 'CAD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
+  return formatCurrency(amount, 'CAD')
 }
 
 export function formatCurrency(amount: number, currency: string): string {
-  return new Intl.NumberFormat('en-CA', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
+  if (!lastCurrencyFormatter || lastCurrencyFormatter.currency !== currency) {
+    lastCurrencyFormatter = {
+      currency,
+      formatter: new Intl.NumberFormat('en-CA', {
+        style: 'currency',
+        currency,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    }
+  }
+  return lastCurrencyFormatter.formatter.format(amount)
 }
 
 export function formatPercent(value: number): string {
