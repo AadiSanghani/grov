@@ -320,6 +320,30 @@ describe("transaction editor", () => {
     await waitFor(() => expect(screen.getByLabelText("Amount")).toHaveFocus())
   })
 
+  it("submits payroll rows on add and an explicit empty array when the last row is removed", async () => {
+    const user = userEvent.setup()
+    const paycheck = { ...transaction, transaction_type: "incoming" as const, category: "paychecks" }
+    actions.update.mockResolvedValue({})
+    const add = render(<AddTransactionDialog {...props} duplicateFrom={paycheck} />)
+    await user.click(screen.getByRole("button", { name: /Payroll Deductions/i }))
+    await user.click(screen.getByText("Select deduction").closest("button")!)
+    await user.click(screen.getByRole("option", { name: "CPP" }))
+    fireEvent.change(screen.getByDisplayValue("$"), { target: { value: "12.00" } })
+    await user.click(screen.getByRole("button", { name: "Add transaction" }))
+    expect(actions.create).toHaveBeenCalledWith(expect.objectContaining({
+      transaction_type: "incoming", deductions: [{ label: "CPP", amount: 12, target_account_id: null }],
+    }))
+    add.unmount()
+
+    actions.deductions.mockResolvedValue([{ label: "CPP", amount: 12 }])
+    render(<EditTransactionDialog {...props} transaction={paycheck} onTransactionUpdated={vi.fn()} />)
+    await user.click(await screen.findByRole("button", { name: "Remove deduction" }))
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(actions.update).toHaveBeenCalledWith("10", expect.objectContaining({
+      transaction_type: "incoming", deductions: [],
+    }))
+  })
+
   it("blocks saves when payroll deductions fail to load, and preserves reimbursement subtype", async () => {
     const user = userEvent.setup()
     actions.deductions

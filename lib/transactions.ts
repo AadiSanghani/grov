@@ -3,7 +3,7 @@
 import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { recentTransactionsQuery } from './transaction-reads'
 import { Transaction } from './types'
-import { createDeductions, deleteDeductionsByTransactionId, getDeductionsByTransactionId } from './deductions'
+import { deleteDeductionsByTransactionId, getDeductionsByTransactionId } from './deductions'
 import { normalizeIncomingSubtype, parseLocalDate, toDateOnlyString } from './utils'
 import { ledgerRequest, type LedgerPage } from './ledger/pagination'
 import type { TransactionFilters } from './types'
@@ -101,6 +101,21 @@ export async function getRecentTransactionsForAccount(accountId: string | number
   return data?.map(mapTransactionForClient) as Transaction[]
 }
 
+type DeductionInput = { label: string; amount: number; target_account_id?: number | null }
+
+async function savePaycheck(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  id: string | null,
+  row: Record<string, unknown>,
+  deductions: DeductionInput[],
+) {
+  const { data, error } = await supabase.rpc('save_paycheck_with_deductions', {
+    p_id: id, p_transaction: row, p_deductions: deductions,
+  }).single()
+  if (error) throw error
+  return data as TransactionRow
+}
+
 export async function createTransaction(data: {
   transaction_type: 'outgoing' | 'incoming' | 'transfer'
   incoming_subtype?: 'income' | 'reimbursement' | null
@@ -116,7 +131,7 @@ export async function createTransaction(data: {
   trip_id?: string | null
   trip_entry_id?: string | null
   source_type?: string | null
-  deductions?: { label: string; amount: number; target_account_id?: number | null }[]
+  deductions?: DeductionInput[]
 }) {
   const supabase = createServerSupabaseClient()
   const userId = await requireUserId()
@@ -135,12 +150,15 @@ export async function createTransaction(data: {
   }
   if (isTransfer) row.to_account_type_id = data.to_account_type_id
 
+  if (data.transaction_type === 'incoming' && data.deductions !== undefined) {
+    if (!Array.isArray(data.deductions)) throw new TypeError('Expected an array of payroll deductions')
+    if (data.deductions.length) return savePaycheck(supabase, null, row, data.deductions)
+  }
+
   // Database triggers atomically update the current balance and daily history.
   const { data: result, error } = await supabase.from('transactions').insert(row).select().single()
   if (error) throw error
 
-  const deductions = data.transaction_type === 'incoming' ? data.deductions ?? [] : []
-  if (deductions.length > 0 && result?.id) await createDeductions(result.id, deductions)
   return result
 }
 
@@ -165,7 +183,7 @@ export async function duplicateTransaction(id: string, date?: Date | string) {
 
 export async function updateTransaction(id: string, data: Omit<Partial<Transaction>, 'date'> & {
   date?: Date | string
-  deductions?: { label: string; amount: number; target_account_id?: number | null }[]
+  deductions?: DeductionInput[]
 }) {
   const supabase = createServerSupabaseClient()
   const userId = await requireUserId()
@@ -195,6 +213,11 @@ export async function updateTransaction(id: string, data: Omit<Partial<Transacti
     row.incoming_subtype = normalizeIncomingSubtype(subtype, category)
     row.spending_amount = null
     row.to_account_type_id = null
+    if (data.deductions !== undefined) {
+      if (!Array.isArray(data.deductions)) throw new TypeError('Expected an array of payroll deductions')
+      if (id == null) throw new Error('Transaction ID is required for an update')
+      return savePaycheck(supabase, id, row, data.deductions)
+    }
   } else if (type === 'transfer') {
     row.incoming_subtype = null
     row.spending_amount = null
@@ -211,7 +234,6 @@ export async function updateTransaction(id: string, data: Omit<Partial<Transacti
 
   if (data.deductions !== undefined) {
     await deleteDeductionsByTransactionId(id)
-    if (type === 'incoming' && data.deductions.length > 0) await createDeductions(Number(id), data.deductions)
   }
   return result
 }
