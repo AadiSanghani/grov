@@ -23,10 +23,11 @@ import {
   type TripSharedEntry,
   type TripSharedLedgerSummary,
 } from "@/lib/types"
-import { parseSplitwiseCsv, type SplitwiseParseResult } from "@/lib/splitwise"
+import { buildDraftTransactions, draftIssue } from "@/lib/trip-import-drafts"
+import { parseTripCsv, type SplitwiseParseResult } from "@/lib/splitwise"
 import {
   createManualSharedExpense,
-  importSplitwiseCsv,
+  importTripCsv,
 } from "@/lib/trip-shared-ledger"
 import { categoryNameToValue, findCategoryByValue, toLocalDateString } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -78,102 +79,10 @@ function defaultCategoryFor(splitwiseCategory: string, categories: Category[]) {
   return "travel"
 }
 
-function buildDraftTransactions(
-  preview: SplitwiseParseResult,
-  categoryMap: Record<string, string>,
-  expenseAccountId: string,
-  paymentAccountId: string
-): TripImportDraftTransaction[] {
-  const drafts: TripImportDraftTransaction[] = []
-
-  for (const row of preview.rows) {
-    if (row.postingStatus === "ignored" || row.selfShare <= 0) continue
-
-    const category = categoryMap[row.splitwiseCategory] ?? row.grovCategory
-    const base = {
-      include: true,
-      rowIndex: row.rowIndex,
-      date: row.date,
-      merchant: row.description,
-      category,
-      amount: row.selfShare,
-      spendingAmount: row.selfShare,
-      notes: `Trip shared ledger: ${row.payerNames.join(", ") || "Splitwise"}`,
-      sourceRow: row.rawRow,
-    }
-
-    if (row.entryKind === "expense" && row.selfNet > 0) {
-      drafts.push({
-        ...base,
-        kind: "you_paid" as const,
-        accountId: expenseAccountId,
-        amount: row.cost,
-        affectsBalance: true,
-        transactionType: "outgoing" as const,
-        incomingSubtype: null,
-      })
-      continue
-    }
-
-    if (row.entryKind === "expense" && row.selfNet < 0) {
-      drafts.push({
-        ...base,
-        kind: "friend_paid" as const,
-        accountId: null,
-        amount: row.cost,
-        affectsBalance: false,
-        transactionType: "outgoing" as const,
-        incomingSubtype: null,
-      })
-      continue
-    }
-
-    if (row.entryKind === "payment") {
-      drafts.push({
-        ...base,
-        kind: "payment" as const,
-        accountId: paymentAccountId,
-        category: "expense-reimbursement",
-        spendingAmount: null,
-        affectsBalance: true,
-        transactionType: row.paymentDirection === "sent" ? "outgoing" as const : "incoming" as const,
-        incomingSubtype: row.paymentDirection === "sent" ? null : "reimbursement" as const,
-      })
-    }
-  }
-
-  return drafts
-}
-
 function draftGroupLabel(kind: DraftGroupKey) {
   if (kind === "you_paid") return "You paid"
   if (kind === "friend_paid") return "Friends paid"
   return "Payments"
-}
-
-function draftIssue(draft: TripImportDraftTransaction): string | null {
-  if (!draft.include) return null
-  if (!draft.date || !/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return "Invalid date"
-  if (!draft.merchant.trim()) return "Missing merchant"
-  if (!draft.category.trim()) return "Missing category"
-  if (!Number.isFinite(draft.amount) || draft.amount <= 0) return "Invalid amount"
-  if (
-    draft.kind !== "payment" &&
-    (typeof draft.spendingAmount !== "number" ||
-      !Number.isFinite(draft.spendingAmount) ||
-      draft.spendingAmount <= 0)
-  ) {
-    return "Invalid my share"
-  }
-  if (draft.affectsBalance && !draft.accountId) return "Missing account"
-  if (
-    draft.transactionType === "outgoing" &&
-    draft.spendingAmount != null &&
-    (draft.spendingAmount < 0 || draft.spendingAmount > draft.amount)
-  ) {
-    return "My share is invalid"
-  }
-  return null
 }
 
 function StatTile({
@@ -244,7 +153,7 @@ export function TripSharedLedger({
               ) : null}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              Import Splitwise exports or add shared expenses without creating visible clearing accounts.
+              Import a Tricount or Splitwise CSV, or add a shared expense.
             </p>
           </div>
 
@@ -255,7 +164,7 @@ export function TripSharedLedger({
             </Button>
             <Button onClick={() => setImportOpen(true)}>
               <FileUp className="h-4 w-4" />
-              Import Splitwise CSV
+              Import trip CSV
             </Button>
           </div>
         </div>
@@ -293,7 +202,8 @@ export function TripSharedLedger({
         )}
       </CardContent>
 
-      <ImportSplitwiseDialog
+      <ImportTripCsvDialog
+        entries={entries}
         open={importOpen}
         onOpenChange={setImportOpen}
         tripId={tripId}
@@ -349,7 +259,7 @@ function SharedLedgerOverview({ summary }: { summary: TripSharedLedgerSummary })
       <div className="rounded-lg border bg-muted/20 p-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-medium">Splitwise settlement balance</p>
+            <p className="text-sm font-medium">Settlement balance</p>
             <p className="text-sm text-muted-foreground">
               Zero means the imported participant ledger is fully settled.
             </p>
@@ -382,7 +292,7 @@ function SharedLedgerTable({
     return (
       <div className="py-12 text-center">
         <p className="text-sm text-muted-foreground">
-          No shared ledger entries yet. Import a Splitwise CSV or add one manually.
+          No shared ledger entries yet. Import a trip CSV or add one manually.
         </p>
       </div>
     )
@@ -497,7 +407,8 @@ function SharedLedgerReconcile({
   )
 }
 
-function ImportSplitwiseDialog({
+function ImportTripCsvDialog({
+  entries,
   open,
   onOpenChange,
   tripId,
@@ -510,6 +421,7 @@ function ImportSplitwiseDialog({
   tripId: string
   accounts: Account[]
   categories: Category[]
+  entries: TripSharedEntry[]
   onImported: () => Promise<void>
 }) {
   const [fileName, setFileName] = React.useState("")
@@ -561,7 +473,8 @@ function ImportSplitwiseDialog({
   }, [preview])
 
   const parsePreview = React.useCallback((text: string, participant?: string) => {
-    const parsed = parseSplitwiseCsv(text, {
+    const parsed = parseTripCsv(text, {
+      importedRows: entries.flatMap(entry => entry.raw_row ? [entry.raw_row] : []),
       selfParticipant: participant || undefined,
       categoryMap,
     })
@@ -575,7 +488,7 @@ function ImportSplitwiseDialog({
     }
     setCategoryMap(nextMap)
     setDrafts(buildDraftTransactions(parsed, nextMap, expenseAccountId, paymentAccountId))
-  }, [categories, categoryMap, expenseAccountId, paymentAccountId])
+  }, [categories, categoryMap, expenseAccountId, paymentAccountId, entries])
 
   const handleFile = async (file: File | null) => {
     if (!file) return
@@ -585,6 +498,7 @@ function ImportSplitwiseDialog({
       setCsvText(text)
       parsePreview(text)
     } catch (error) {
+      resetImportState()
       console.error("Failed to parse CSV:", error)
       toast.error(error instanceof Error ? error.message : "Failed to parse CSV")
     }
@@ -649,7 +563,7 @@ function ImportSplitwiseDialog({
     .filter((draft) => draft.kind !== "payment")
     .reduce((sum, draft) => sum + (draft.spendingAmount ?? draft.amount), 0)
   const selectedReimbursements = selectedDrafts
-    .filter((draft) => draft.kind === "payment")
+    .filter((draft) => draft.kind === "payment" && draft.transactionType === "incoming")
     .reduce((sum, draft) => sum + draft.amount, 0)
   const validationIssues = selectedDrafts
     .map((draft) => draftIssue(draft))
@@ -658,8 +572,6 @@ function ImportSplitwiseDialog({
   const canSubmit = Boolean(
     preview &&
     selfParticipant &&
-    expenseAccountId &&
-    paymentAccountId &&
     selectedDrafts.length > 0 &&
     validationIssues.length === 0
   )
@@ -672,7 +584,7 @@ function ImportSplitwiseDialog({
         aria-busy={submitting}
       >
         <DialogHeader>
-          <DialogTitle>Import Splitwise CSV</DialogTitle>
+          <DialogTitle>Import trip CSV</DialogTitle>
         </DialogHeader>
 
         <div className={cn("min-h-0 flex-1 space-y-5 overflow-y-auto pr-1", submitting && "pointer-events-none select-none opacity-60")}>
@@ -692,12 +604,12 @@ function ImportSplitwiseDialog({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">
-                  {fileName || "Choose a Splitwise CSV"}
+                  {fileName || "Choose a Tricount or Splitwise CSV"}
                 </span>
                 <span className="block truncate text-xs text-muted-foreground">
                   {fileName
-                    ? "Parsed and ready for review before posting."
-                    : "Upload an export to generate editable draft transactions."}
+                    ? `${preview?.format ?? "CSV"} export ready for review.`
+                    : "Review the transactions and remove any already recorded in Grov."}
                 </span>
               </span>
               <span className="shrink-0 rounded-md border bg-background px-3 py-1.5 text-sm font-medium">
@@ -717,6 +629,9 @@ function ImportSplitwiseDialog({
 
           {preview ? (
             <>
+              {preview.previouslyImported > 0 && (
+                <p className="text-sm text-muted-foreground">{preview.previouslyImported} previously imported rows skipped.</p>
+              )}
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 <div className="space-y-2">
                   <Label>You are</Label>
@@ -852,9 +767,9 @@ function ImportSplitwiseDialog({
                     if (!preview) return
                     setSubmitting(true)
                     try {
-                      await importSplitwiseCsv({
+                      const posted = await importTripCsv({
                         tripId,
-                        fileName: fileName || "Splitwise export.csv",
+                        fileName: fileName || "Trip export.csv",
                         csvText,
                         selfParticipant,
                         expenseAccountId,
@@ -862,13 +777,13 @@ function ImportSplitwiseDialog({
                         categoryMap,
                         draftTransactions: drafts,
                       })
-                      toast.success("Splitwise import posted")
+                      toast.success(`Posted ${posted} trip transactions`)
                       setSubmitting(false)
                       resetImportState()
                       onOpenChange(false)
                       await onImported()
                     } catch (error) {
-                      console.error("Failed to import Splitwise CSV:", error)
+                      console.error("Failed to import trip CSV:", error)
                       toast.error(error instanceof Error ? error.message : "Failed to import CSV")
                     } finally {
                       setSubmitting(false)
@@ -941,7 +856,7 @@ function DraftReview({
       <div>
         <Label>Review transactions</Label>
         <p className="mt-1 text-sm text-muted-foreground">
-          Edit or remove the transactions Grov will create before anything is posted.
+          Remove charges already recorded in Grov to skip creating a second transaction. Their CSV entries still count toward the shared ledger.
         </p>
       </div>
 
