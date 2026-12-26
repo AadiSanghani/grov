@@ -28,13 +28,33 @@ const sale = {
   }],
   totals,
 }
+const security = { id: 1, ticker: 'Acme', quote_currency: 'USD' }
+const acmeBuy = { ...buy, investment_securities: security }
+const sold = { ...sell, investment_securities: security }
+const heldDrip = { ...drip, trade_currency: 'USD', investment_securities: { ...security, id: 2, ticker: 'HELD' } }
+const mixed = [sold, heldDrip, acmeBuy]
+const acmeSale = { rows: [{ ...sale.rows[0], ticker: security.ticker }], totals }
 
 test.each([
   { name: 'empty', rows: [], result: empty, fxCurrencies: [] },
   { name: 'foreign buy and DRIP', rows: [buy, drip], result: empty, fxCurrencies: [] },
   { name: 'foreign sale', rows: [sell, drip, buy], result: sale, fxCurrencies: ['eq.EUR', 'eq.USD'] },
   { name: 'sale without purchase history', rows: [sell], result: empty, fxCurrencies: ['eq.USD'] },
-])('$name', async ({ rows, result, fxCurrencies }) => {
+  { name: 'partial ticker', ticker: 'Acm', rows: mixed, result: empty, fxCurrencies: [] },
+  { name: 'held ticker', ticker: 'held', rows: mixed, result: empty, fxCurrencies: [] },
+  { name: 'whitespace in filter', ticker: ' Acme', rows: mixed, result: empty, fxCurrencies: [] },
+  { name: 'exact mixed case', ticker: 'aCME', rows: mixed, result: acmeSale, fxCurrencies: ['eq.USD'] },
+  { name: 'empty ticker', ticker: '', rows: mixed, result: acmeSale, fxCurrencies: ['eq.USD'] },
+  { name: 'unknown fallback', ticker: 'unknown', rows: [sell, buy], result: sale, fxCurrencies: ['eq.USD'] },
+  { name: 'missing purchase join', ticker: 'acme', rows: [sold, buy], result: acmeSale, fxCurrencies: ['eq.USD'] },
+  { name: 'missing sale join', ticker: 'other', rows: [sell, acmeBuy], result: empty, fxCurrencies: ['eq.USD'] },
+  { name: 'conflicting join tickers', ticker: 'acme', rows: [
+    { ...sold, investment_securities: { ...security, ticker: 'OTHER' } }, acmeBuy,
+  ], result: acmeSale, fxCurrencies: ['eq.USD'] },
+  { name: 'conflicting join IDs', ticker: 'other', rows: [
+    sold, { ...acmeBuy, investment_securities: { ...security, id: 2, ticker: 'OTHER' } },
+  ], result: { rows: [{ ...sale.rows[0], ticker: 'OTHER' }], totals }, fxCurrencies: ['eq.USD'] },
+])('$name', async ({ rows, result, fxCurrencies, ticker }) => {
   const transactionQueries: URLSearchParams[] = []
   const requestedCurrencies = new Set<string | null>()
   const client = createClient('https://example.test', 'synthetic-key', {
@@ -52,11 +72,13 @@ test.each([
   })
   vi.mocked(createServerSupabaseClient).mockReturnValue(client)
 
-  expect(await getInvestmentRealizedData({ accountTypeId: '7', startDate: buy.trade_date })).toEqual(result)
+  expect(await getInvestmentRealizedData({
+    accountTypeId: '7', startDate: buy.trade_date, endDate: buy.trade_date, ticker,
+  })).toEqual(result)
   expect(transactionQueries).toHaveLength(1)
   expect(transactionQueries[0].get('user_id')).toBe('eq.investor')
   expect(transactionQueries[0].get('account_type_id')).toBe('eq.7')
-  expect(transactionQueries[0].get('trade_date')).toBe('gte.2025-01-01')
+  expect(transactionQueries[0].getAll('trade_date')).toEqual(['gte.2025-01-01', 'lte.2025-01-01'])
   expect([...requestedCurrencies].sort()).toEqual(fxCurrencies)
 })
 
@@ -66,7 +88,18 @@ test('propagates failure to read transactions', async () => {
     global: { fetch: async () => Response.json(failure, { status: 403 }) },
   })
   vi.mocked(createServerSupabaseClient).mockReturnValue(client)
-  await expect(getInvestmentRealizedData()).rejects.toMatchObject(failure)
+  await expect(getInvestmentRealizedData({ ticker: 'Acm' })).rejects.toMatchObject(failure)
+})
+
+test('propagates a required FX read failure for a matching ticker', async () => {
+  const failure = { code: '42501', message: 'Rate read denied' }
+  const client = createClient('https://example.test', 'synthetic-key', {
+    global: { fetch: async (input) => new URL(String(input)).pathname.endsWith('/investment_transactions')
+      ? Response.json([sold, acmeBuy])
+      : Response.json(failure, { status: 403 }) },
+  })
+  vi.mocked(createServerSupabaseClient).mockReturnValue(client)
+  await expect(getInvestmentRealizedData({ ticker: 'Acme' })).rejects.toMatchObject(failure)
 })
 
 test('reads USD quotes for a CAD purchase and DRIP but skips the sale date', async () => {
