@@ -34,10 +34,12 @@ export default function AccountDetailPage() {
         setLoading(true)
         setError(null)
 
-        const [accountData, transactions, accountsData] = await Promise.all([
-          getAccountById(accountId),
+        const accounts = getAccounts()
+        const numericId = parseInt(accountId, 10)
+        const [transactions, accountsData, accountData] = await Promise.all([
           getRecentTransactionsForAccount(accountId, 10),
-          getAccounts(),
+          accounts,
+          accounts.then((rows) => rows?.find((row) => row.id === numericId) ?? getAccountById(accountId)),
         ])
 
         if (!active) return
