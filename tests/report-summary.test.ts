@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { isReportIncome, previousReportRange, reportTrend, summarizeReport } from "@/lib/report-summary"
-import type { AccountMap } from "@/components/mermaid-sankey"
+import type { AccountMap } from "@/lib/cash-flow-graph"
 import type { Transaction } from "@/lib/types"
 
 const accountsMap: AccountMap = {

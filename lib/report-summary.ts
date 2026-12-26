@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, eachDayOfInterval, eachMonthOfInterval, format, parseISO, subDays } from "date-fns"
-import type { AccountMap } from "@/components/mermaid-sankey"
+import type { AccountMap } from "@/lib/cash-flow-graph"
 import type { Transaction } from "@/lib/types"
 import { getSpendingAmount, isIncomeForReporting, toLocalDateString } from "@/lib/utils"
 
