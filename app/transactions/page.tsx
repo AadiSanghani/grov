@@ -33,11 +33,11 @@ export default function Transactions() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
-  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState("")
   const [density, setDensity] = useState<"compact" | "comfortable">("compact")
   const [filters, setFilters, pagination] = useLedgerFilters()
   const [result, setResult] = useState<LedgerPage | null>(null)
+  const loaded = result !== null
   const [resultKey, setResultKey] = useState("")
   const requestKey = useMemo(
     () => JSON.stringify(ledgerRequest(filters, pagination.page)),
@@ -71,7 +71,6 @@ export default function Transactions() {
         setCategories(reference[1] ?? [])
         referenceDataLoaded.current = true
       }
-      setLoaded(true)
     } catch {
       if (version === request.current)
         setError("We couldn’t load your transactions. Please try again.")
@@ -84,12 +83,9 @@ export default function Transactions() {
     const delay = previousSearch.current !== filters.search ? 250 : 0
     previousSearch.current = filters.search
     const timer = window.setTimeout(() => void loadData(), delay)
-    const invalidateRequests = () => {
-      request.current++
-    }
     return () => {
       window.clearTimeout(timer)
-      invalidateRequests()
+      request.current++
     }
   }, [filters.search, loadData])
   const tracked = useRef(false)
@@ -176,12 +172,6 @@ export default function Transactions() {
     },
     [loadData]
   )
-  const handleDelete = useCallback(
-    (transaction: Transaction) => {
-      void mutate(transaction)
-    },
-    [mutate]
-  )
   const handleDuplicate = useCallback(
     (transaction: Transaction) => {
       setDuplicateFrom(transaction)
@@ -247,11 +237,7 @@ export default function Transactions() {
             accountTypes={accounts}
             categories={categories}
           />
-          <TransactionSummary
-            transactions={rows}
-            metrics={result?.summary}
-            strip
-          />
+          <TransactionSummary metrics={result.summary} />
           <section
             aria-label="Transaction ledger"
             aria-busy={updating}
@@ -341,7 +327,7 @@ export default function Transactions() {
                 pageSubtotals={(result?.totalCount ?? 0) > rows.length}
                 onTransactionClick={handleClick}
                 onDuplicateTransaction={handleDuplicate}
-                onDeleteTransaction={handleDelete}
+                onDeleteTransaction={mutate}
                 onCreateForDate={(date) => openAdd(date, "day_group")}
               />
             </div>

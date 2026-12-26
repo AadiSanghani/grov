@@ -3,21 +3,13 @@
 import { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { AccountBalanceField } from '@/components/account-balance-field'
+import { ASSET_TYPES, LIABILITY_TYPES, accountSubtypes } from '@/lib/account-types'
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { DollarSign, TrendingUp, Home, Car, Award, ArrowUp, CreditCard, Building2, FileText, ArrowDown, ArrowLeft } from 'lucide-react';
-import { createAccount, getAccounts } from '@/lib/accounts';
+import { ArrowLeft } from 'lucide-react';
+import { createAccount } from '@/lib/accounts';
 import { accountIcons } from '@/lib/constants';
-
-interface Account {
-  id: string;
-  type: string;
-  name: string;
-  subtype: string;
-  balance: number;
-  icon: any;
-  lastUpdated: string;
-}
 
 interface AccountFormData {
   name: string;
@@ -27,41 +19,15 @@ interface AccountFormData {
 interface AddAccountDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave?: (data: { type: string; formData: AccountFormData }) => void;
-  setAccounts: React.Dispatch<React.SetStateAction<Account[]>>;
+  onAfterSave: () => Promise<void>;
 }
 
-const accountTypes = {
-  asset: [
-    { name: 'Cash', icon: DollarSign },
-    { name: 'Investments', icon: TrendingUp },
-    { name: 'Real Estate', icon: Home },
-    { name: 'Valuables', icon: Award },
-    { name: 'Other Assets', icon: ArrowUp },
-  ],
-  liability: [
-    { name: 'Credit Card', icon: CreditCard },
-    { name: 'Mortgage', icon: Building2 },
-    { name: 'Loans', icon: FileText },
-    { name: 'Vehicles', icon: Car },
-    { name: 'Other Liabilities', icon: ArrowDown },
-  ],
-};
+const accountGroups = [
+  { title: 'Asset', types: ASSET_TYPES, margin: 'mb-6' },
+  { title: 'Liability', types: LIABILITY_TYPES, margin: 'mb-4' },
+]
 
-const accountSubtypes: { [key: string]: string[] } = {
-  'Cash': ['Checking', 'Savings', 'CD', 'Money Market', 'Cash'],
-  'Investments': ['Brokerage (Taxable)', 'First Home Savings Account (FHSA)', 'Tax-Free Savings Account (TFSA)', 'Registered Retirement Savings Plan (RRSP)'],
-  'Real Estate': ['Primary Home', 'Secondary Home', 'Investment Property', 'Commercial Property'],
-  'Vehicles': ['Car', 'Motorcycle', 'Boat', 'RV', 'Other'],
-  'Valuables': ['Jewelry', 'Art', 'Collectibles', 'Other'],
-  'Other Assets': ['Other'],
-  'Credit Card': ['Credit Card'],
-  'Mortgage': ['Primary Home', 'Secondary Home', 'Investment Property'],
-  'Loans': ['Student', 'Personal', 'Auto', 'Other'],
-  'Other Liabilities': ['Other'],
-};
-
-export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccountDialogProps) {
+export function AddAccountDialog({ open, onOpenChange, onAfterSave }: AddAccountDialogProps) {
   const [selectedAccountType, setSelectedAccountType] = useState<string | null>(null);
   const [formData, setFormData] = useState<AccountFormData>({
     name: '',
@@ -90,13 +56,6 @@ export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccount
   const handleCancel = () => {
     onOpenChange(false);
     setSelectedAccountType(null);
-    setFormData({
-      name: '',
-      subtype: '',
-    });
-    setBalance('');
-    setDisplayBalance('$');
-    setErrors({});
   };
 
   const handleSave = async () => {
@@ -121,19 +80,7 @@ export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccount
       balance: balanceValue,
     });
 
-    const accountsData = await getAccounts();
-
-    const transformedAccounts: Account[] = (accountsData || []).map((account) => ({
-      id: account.id?.toString() || '',
-      type: account.account_type,
-      name: account.account_name,
-      subtype: account.account_subtype || '',
-      balance: parseFloat(account.account_balance) || 0,
-      icon: accountIcons[account.account_type] || DollarSign,
-      lastUpdated: 'Just now',
-    }));
-
-    setAccounts(transformedAccounts);
+    await onAfterSave();
     handleCancel();
   };
 
@@ -147,39 +94,26 @@ export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccount
             </DialogHeader>
 
             <div className="-mx-6 px-6">
-              {/* Asset Section */}
-              <div className="mb-6">
-                <h3 className="text-muted-foreground text-sm font-medium mb-3">Asset</h3>
-                <div className="space-y-1">
-                  {accountTypes.asset.map((type) => (
-                    <button
-                      key={type.name}
-                      className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-muted transition-colors text-left"
-                      onClick={() => handleAccountTypeSelect(type.name)}
-                    >
-                      <type.icon className="size-4 text-muted-foreground" />
-                      <span className="text-base">{type.name}</span>
-                    </button>
-                  ))}
+              {accountGroups.map(({ title, types, margin }) => (
+                <div key={title} className={margin}>
+                  <h3 className="text-muted-foreground text-sm font-medium mb-3">{title}</h3>
+                  <div className="space-y-1">
+                    {types.map(type => {
+                      const Icon = accountIcons[type];
+                      return (
+                        <button
+                          key={type}
+                          className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-muted transition-colors text-left"
+                          onClick={() => handleAccountTypeSelect(type)}
+                        >
+                          <Icon className="size-4 text-muted-foreground" />
+                          <span className="text-base">{type}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-
-              {/* Liability Section */}
-              <div className="mb-4">
-                <h3 className="text-muted-foreground text-sm font-medium mb-3">Liability</h3>
-                <div className="space-y-1">
-                  {accountTypes.liability.map((type) => (
-                    <button
-                      key={type.name}
-                      className="w-full flex items-center gap-3 p-3 rounded-lg hover:bg-muted transition-colors text-left"
-                      onClick={() => handleAccountTypeSelect(type.name)}
-                    >
-                      <type.icon className="size-4 text-muted-foreground" />
-                      <span className="text-base">{type.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              ))}
             </div>
           </>
         ) : (
@@ -198,7 +132,6 @@ export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccount
             </DialogHeader>
 
             <div className="space-y-6">
-              {/* Name Field */}
               <div>
                 <label className="text-base font-medium mb-2 block">Name</label>
                 <Input
@@ -216,7 +149,6 @@ export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccount
                 )}
               </div>
 
-              {/* Type/Subtype Field */}
               <div>
                 <label className="text-base font-medium mb-2 block">Type</label>
                 <Select
@@ -242,51 +174,17 @@ export function AddAccountDialog({ open, onOpenChange, setAccounts }: AddAccount
                 )}
               </div>
 
-              {/* Balance Field */}
-              <div>
-                <label className="text-base font-medium mb-2 block">Balance</label>
-                <Input
-                  type="text"
-                  value={displayBalance}
-                  className="w-full text-lg"
-                  placeholder="$0.00"
-                  aria-invalid={!!errors.balance}
-                  onChange={(e) => {
-                    if (errors.balance) setErrors((prev) => ({ ...prev, balance: undefined }));
-                    let value = e.target.value.replace(/[^0-9.]/g, '');
-
-                    if (value === '') {
-                      setBalance('');
-                      setDisplayBalance('$');
-                      return;
-                    }
-
-                    const parts = value.split('.');
-                    if (parts.length > 2) {
-                      value = parts[0] + '.' + parts.slice(1).join('');
-                    }
-                    if (parts.length === 2 && parts[1].length > 2) {
-                      value = parts[0] + '.' + parts[1].slice(0, 2);
-                    }
-
-                    setBalance(value);
-
-                    const [integerPart, decimalPart] = value.split('.');
-                    const formattedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-                    const formatted =
-                      decimalPart !== undefined
-                        ? `$${formattedInteger}.${decimalPart}`
-                        : `$${formattedInteger}`;
-                    setDisplayBalance(formatted);
-                  }}
-                />
-                {errors.balance && (
-                  <p className="text-sm text-destructive mt-1">{errors.balance}</p>
-                )}
-              </div>
+              <AccountBalanceField
+                value={displayBalance}
+                error={errors.balance}
+                onChange={(amount, displayAmount) => {
+                  setBalance(amount)
+                  setDisplayBalance(displayAmount)
+                  if (errors.balance) setErrors(prev => ({ ...prev, balance: undefined }))
+                }}
+              />
             </div>
 
-            {/* Action Buttons */}
             <div className="flex gap-3 justify-end pt-4 border-t">
               <Button
                 variant="outline"

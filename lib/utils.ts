@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 import { Category, CategoryGroup, CategoryItem } from "./categories"
+import { LIABILITY_TYPES } from "./account-types"
 import { Transaction } from "./types"
 
 export const EXPENSE_REIMBURSEMENT_CATEGORY = "expense-reimbursement"
@@ -147,8 +148,6 @@ export function getSpendingAmount(t: Transaction): number {
   }
   return t.amount
 }
-
-const LIABILITY_TYPES = ['Credit Card', 'Mortgage', 'Loans', 'Vehicles', 'Other Liabilities']
 
 export function getCategoryFromAccountType(accountType: string): 'asset' | 'liability' {
   if (LIABILITY_TYPES.includes(accountType)) return 'liability'
