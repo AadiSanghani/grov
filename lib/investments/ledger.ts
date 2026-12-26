@@ -78,15 +78,15 @@ export async function deriveHoldingsAndRealized(input: DeriveInput): Promise<Der
 
     const grossTrade = tx.quantity * tx.unit_price
     const feesCad = tx.fees * fxToCad
-    const positionCurrency = normalizeCurrency(position.security.quote_currency)
-    const positionFxToCad =
-      positionCurrency === CAD_CURRENCY
-        ? 1
-        : tradeCurrency === positionCurrency
-          ? fxToCad
-          : await input.fxToCadResolver(positionCurrency, tx.trade_date)
 
     if (tx.transaction_type === 'BUY' || tx.transaction_type === 'DRIP') {
+      const positionCurrency = normalizeCurrency(position.security.quote_currency)
+      const positionFxToCad =
+        positionCurrency === CAD_CURRENCY
+          ? 1
+          : tradeCurrency === positionCurrency
+            ? fxToCad
+            : await input.fxToCadResolver(positionCurrency, tx.trade_date)
       const totalCostCad = grossTrade * fxToCad + feesCad
       const totalCost = tradeCurrency === positionCurrency
         ? grossTrade + tx.fees
