@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useAuth } from "@clerk/nextjs"
 import Link from "next/link"
 import { format } from "date-fns"
 import { ArrowRight, X } from "lucide-react"
@@ -56,7 +57,16 @@ function categoryPieLabel(props: PieLabelRenderProps, rows: { label: string; val
   )
 }
 
-export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
+type CategoryReportProps = { kind: "spending" | "income" }
+
+export function CategoryReport({ kind }: CategoryReportProps) {
+  const { userId, sessionId } = useAuth()
+  if (!userId || !sessionId) return null
+  return <SessionCategoryReport key={`${userId}/${sessionId}`} kind={kind} />
+}
+
+function SessionCategoryReport({ kind }: CategoryReportProps) {
+  const categoryRequest = useRef<ReturnType<typeof getCategories> | null>(null)
   const { startDate, endDate } = useReportsContext()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -79,19 +89,22 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
       setLoading(true)
       setError(null)
       try {
-        const [nextTransactions, nextCategories] = await Promise.all([
-          kind === "income"
-            ? getIncomeCategoryTransactions(startDate, endDate)
-            : getTransactionsInRange(startDate, endDate),
-          getCategories(),
-        ])
+        const transactionRequest = kind === "income"
+          ? getIncomeCategoryTransactions(startDate, endDate)
+          : getTransactionsInRange(startDate, endDate)
+        categoryRequest.current ??= getCategories().catch((error) => {
+          categoryRequest.current = null
+          throw error
+        })
+        const [nextTransactions, nextCategories] = await Promise.all([transactionRequest, categoryRequest.current])
         if (!active) return
         setTransactions(nextTransactions ?? [])
         setCategories((nextCategories ?? []) as Category[])
         setLoadedPeriod(`${startDate} to ${endDate}`)
       } catch (fetchError) {
+        if (!active) return
         console.error(`Failed to load ${kind} report:`, fetchError)
-        if (active) setError("Unable to load this period. Please try again.")
+        setError("Unable to load this period. Please try again.")
       } finally {
         if (active) setLoading(false)
       }
