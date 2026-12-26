@@ -13,6 +13,7 @@ afterEach(() => vi.unstubAllGlobals())
 const deduction = { id: 1, label: 'FIT', amount: 10, target_account_id: null }
 const paycheck = {
   id: 8, date: '2026-01-31', transaction_type: 'incoming', amount: 200, category: 'salary',
+  notes: 'Ledger note', updated_at: '2026-01-31T17:45:00Z',
   deductions: [deduction], deduction_count: [{ count: 2 }],
 }
 
@@ -36,6 +37,11 @@ it('continues both capped reads with owner filters and keeps same-day parents wi
   })
 
   const transactions = await getCashFlowTransactions('2026-01-01', '2026-01-31')
+  expect(transactions[0]).toMatchObject({
+    date: new Date('2026-01-31T12:00:00Z'),
+    updated_at: new Date(paycheck.updated_at),
+    notes: paycheck.notes,
+  })
   expect(transactions.map(t => [t.id, t.category, t.deductions?.map(d => d.id)])).toEqual([
     ['8', 'salary', [1, 2]], ['9', 'salary', undefined], ['10', 'salary', []],
   ])

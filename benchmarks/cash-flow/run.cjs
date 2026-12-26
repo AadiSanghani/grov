@@ -261,7 +261,9 @@ async function main() {
     await api.close()
   }
 }
-main().catch((error) => {
+module.exports = { freePort, referenceReducers, reference, verify, perform }
+
+if (require.main === module) main().catch((error) => {
   console.error(error)
   process.exitCode = 1
 })

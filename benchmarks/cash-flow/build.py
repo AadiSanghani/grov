@@ -17,7 +17,11 @@ def write(name, contents):
     target.write_text(contents)
 
 
-for route, ref in [('base', base), ('candidate', candidate)]:
+routes = [('base', base), ('candidate', candidate)]
+if os.getenv('MEMORY'):
+    routes.append(('control', os.getenv('CONTROL', 'ce5bacef3e2f16f90595bedfcfaddec41393ceaa')))
+
+for route, ref in routes:
     def source(filename):
         original = subprocess.check_output(['git', 'show', f'{ref}:{filename}']).decode()
         return original.replace('@/', f'@/{route}/').replace('@clerk/nextjs/server', '@/fixture-auth')
@@ -26,7 +30,7 @@ for route, ref in [('base', base), ('candidate', candidate)]:
                'ledger/pagination', 'ledger/filters', 'ledger/date-input', 'payroll-deductions', 'report-summary']
     if subprocess.run(['git', 'cat-file', '-e', f'{ref}:lib/account-types.ts'], stderr=subprocess.DEVNULL).returncode == 0:
         modules.append('account-types')
-    if route == 'candidate':
+    if route != 'base':
         modules.extend(['cash-flow-graph', 'cash-flow-report'])
     for name in modules:
         filename = f'lib/{name}.ts'
