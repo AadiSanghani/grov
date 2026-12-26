@@ -11,6 +11,7 @@ interface DatabasePage {
   summary: { totalIncome: number; totalSpending: number; net: number }
 }
 
+const categoryMigration = new URL("../supabase/migrations/20261226130740_optimize_category_ledger.sql", import.meta.url)
 let database: PGlite
 async function ledger(filters = {}, page = 1, size = 50) {
   const response = await database.query<{ result: DatabasePage }>(
@@ -55,7 +56,7 @@ beforeAll(async () => {
       (3000, 'user-b', 'incoming', 99999, 'Private', '2026-10-15', 1, 'paychecks', null, 'income', '2026-10-15');
   `)
   await database.exec(await readFile(new URL("../supabase/migrations/20261031192259_transaction_ledger_pagination.sql", import.meta.url), "utf8"))
-  await database.exec(await readFile(new URL("../supabase/migrations/20261226130740_optimize_category_ledger.sql", import.meta.url), "utf8"))
+  await database.exec(await readFile(categoryMigration, "utf8"))
   await database.exec(`
     insert into public.transactions (id, user_id, category, amount, transaction_type) values
       (4001, 'aliases', E'Dining\\t  Out', 10, 'outgoing'),
@@ -162,6 +163,22 @@ describe("indexed transaction ledger database", () => {
       await expect(ledger()).rejects.toThrow(/permission denied/)
     } finally {
       await database.exec(`reset role; set role authenticated; set request.jwt.claims = '{"sub":"user-a"}';`)
+    }
+  })
+
+  it("accepts the installed category indexes and rejects a same-name index with a different predicate", async () => {
+    const migration = await readFile(categoryMigration, "utf8")
+    await database.exec("begin; reset role")
+    try {
+      await database.exec(migration)
+      await database.exec(`
+        drop index public.transactions_oversized_category_owner_idx;
+        create index transactions_oversized_category_owner_idx on public.transactions (user_id)
+          where category is not null;
+      `)
+      await expect(database.exec(migration)).rejects.toThrow(/mismatched prebuilt index public.transactions_oversized_category_owner_idx/)
+    } finally {
+      await database.exec("rollback")
     }
   })
 

@@ -1,13 +1,34 @@
-set local lock_timeout = '2s';
+do $indexes$
+declare
+  spec record;
+  ddl text;
+  existing regclass;
+begin
+  set local lock_timeout = '2s';
+  -- Serialize index DDL while allowing writes when both indexes were prebuilt concurrently.
+  lock table public.transactions in share update exclusive mode;
 
--- Keep arbitrary-length labels writable. Owners with oversized keys use the original filter.
-create index if not exists transactions_user_category_ledger_idx
-  on public.transactions (user_id, category)
-  where octet_length(category) <= 2000 - octet_length(user_id);
-
-create index if not exists transactions_oversized_category_owner_idx
-  on public.transactions (user_id)
-  where octet_length(category) > 2000 - octet_length(user_id);
+  -- Keep large labels writable by indexing just their owner when the key would be oversized.
+  for spec in select * from (values
+    ('transactions_user_category_ledger_idx',
+     '(user_id, category) WHERE (octet_length(category) <= (2000 - octet_length(user_id)))'),
+    ('transactions_oversized_category_owner_idx',
+     '(user_id) WHERE (octet_length(category) > (2000 - octet_length(user_id)))')
+  ) as indexes(name, definition) loop
+    ddl := format('CREATE INDEX %I ON public.transactions USING btree %s', spec.name, spec.definition);
+    existing := to_regclass(format('public.%I', spec.name));
+    if existing is null then
+      execute ddl;
+    elsif not exists (
+      select 1 from pg_index where indexrelid = existing and indisvalid and indisready and indislive
+        and pg_get_indexdef(indexrelid) = ddl
+    ) then
+      raise exception 'Invalid or mismatched prebuilt index public.%', spec.name
+        using errcode = '55000', hint = 'Inspect the existing object and repair the index before retrying.';
+    end if;
+  end loop;
+end;
+$indexes$;
 
 create or replace function public.get_transaction_ledger(
   p_filters jsonb default '{}'::jsonb,
