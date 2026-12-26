@@ -599,6 +599,13 @@ export async function getInvestmentRealizedData(input?: {
     endDate: input?.endDate ? toIsoDate(input.endDate) : undefined,
   })
 
+  if (!transactions.some((tx) => tx.transaction_type === 'SELL')) {
+    return {
+      rows: [],
+      totals: { proceeds_cad: 0, cost_basis_cad: 0, realized_pnl_cad: 0 },
+    }
+  }
+
   const securityById = buildSecurityMap(transactions)
 
   const fxCurrencies = new Set<string>()
