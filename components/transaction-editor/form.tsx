@@ -72,10 +72,10 @@ export function TransactionEditorForm({
     setDraft(previous => ({ ...previous, ...fields }))
   }
   const setMerchant = (merchant: string) => changeDraft({ merchant })
-  const merchantCombobox = useComboboxSearch({ search: merchant, onSearchChange: setMerchant })
-  const accountCombobox = useComboboxSearch()
-  const toAccountCombobox = useComboboxSearch()
-  const categoryCombobox = useComboboxSearch()
+  const { inputRef: merchantInputRef, ...merchantCombobox } = useComboboxSearch({ search: merchant, onSearchChange: setMerchant })
+  const { inputRef: accountInputRef, ...accountCombobox } = useComboboxSearch()
+  const { inputRef: toAccountInputRef, ...toAccountCombobox } = useComboboxSearch()
+  const { inputRef: categoryInputRef, ...categoryCombobox } = useComboboxSearch()
   const editorFocus = useEditorFocus()
   const formattedCategories = useMemo(
     () => (categories.length > 0 ? formatCategoriesForUI(categories) : []),
@@ -381,7 +381,7 @@ export function TransactionEditorForm({
                 <PopoverContent onOpenAutoFocus={merchantCombobox.onOpenAutoFocus} className="w-(--radix-popover-trigger-width) p-0" align="start">
                   <Command>
                     <CommandInput
-                      ref={merchantCombobox.inputRef}
+                      ref={merchantInputRef}
                       placeholder="Search merchants…"
                       value={merchant}
                       onValueChange={setMerchant}
@@ -451,7 +451,7 @@ export function TransactionEditorForm({
                 <PopoverContent onOpenAutoFocus={accountCombobox.onOpenAutoFocus} className="w-(--radix-popover-trigger-width) p-0" align="start">
                   <Command>
                     <CommandInput
-                      ref={accountCombobox.inputRef}
+                      ref={accountInputRef}
                       placeholder="Search accounts…"
                       value={accountCombobox.search}
                       onValueChange={accountCombobox.setSearch}
@@ -509,7 +509,7 @@ export function TransactionEditorForm({
                   <PopoverContent onOpenAutoFocus={toAccountCombobox.onOpenAutoFocus} className="w-(--radix-popover-trigger-width) p-0" align="start">
                     <Command>
                       <CommandInput
-                        ref={toAccountCombobox.inputRef}
+                        ref={toAccountInputRef}
                         placeholder="Search accounts…"
                         value={toAccountCombobox.search}
                         onValueChange={toAccountCombobox.setSearch}
@@ -575,7 +575,7 @@ export function TransactionEditorForm({
                   <PopoverContent onOpenAutoFocus={categoryCombobox.onOpenAutoFocus} className="w-(--radix-popover-trigger-width) p-0 max-h-[800px]" side="right" align="start">
                     <Command>
                       <CommandInput
-                        ref={categoryCombobox.inputRef}
+                        ref={categoryInputRef}
                         placeholder="Search categories…"
                         value={categoryCombobox.search}
                         onValueChange={categoryCombobox.setSearch}

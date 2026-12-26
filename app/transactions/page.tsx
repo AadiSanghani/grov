@@ -85,7 +85,7 @@ export default function Transactions() {
     const timer = window.setTimeout(() => void loadData(), delay)
     return () => {
       window.clearTimeout(timer)
-      request.current++
+      request.current += 1
     }
   }, [filters.search, loadData])
   const tracked = useRef(false)

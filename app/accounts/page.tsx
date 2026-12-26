@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AccountTimelinePicker, getAccountDateRange, getAccountTimeline } from './account-timeline';
-import { Archive, ChevronDown, ChevronRight, Pencil, Plus, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Pencil, Plus } from 'lucide-react';
 import { formatCurrency } from '@/lib/report-summary';
 import { CATEGORY_COLORS } from '@/lib/constants';
 import { transformAccountsFromApi, type DisplayAccount as Account } from '@/lib/account-display';
@@ -382,7 +382,7 @@ export default function Accounts() {
                                 {!isCollapsed && (
                                     <div className="border-t">
                                         {group.accounts.map((account) => {
-                                            const IconComponent = account.icon as LucideIcon;
+                                            const IconComponent = account.icon;
                                             return (
                                             <div
                                                 key={account.id}
