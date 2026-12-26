@@ -63,7 +63,7 @@ export function groupReportCategories(
   }
   const rows = [...grouped.values()]
     .sort((left, right) => right.amount - left.amount)
-  return { included, rows }
+  return { included, rows, grouped }
 }
 
 export function summarizeReport(transactions: Transaction[], accountsMap: AccountMap) {

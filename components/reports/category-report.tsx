@@ -15,7 +15,7 @@ import { getCategories, type Category } from "@/lib/categories"
 import { getTransactionsInRange } from "@/lib/transactions"
 import type { AccountMap } from "@/components/mermaid-sankey"
 import type { Transaction } from "@/lib/types"
-import { findCategoryByValue, getSpendingAmount } from "@/lib/utils"
+import { getSpendingAmount } from "@/lib/utils"
 import { groupReportCategories, reportCurrency, toReportAccountMap } from "@/lib/report-summary"
 
 const RECENT_LIMIT = 20
@@ -104,7 +104,7 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
   }, [startDate, endDate, kind, retry])
 
   const report = useMemo(() => {
-    const { included, rows: categoryRows } = groupReportCategories(transactions, categories, accountsMap, kind)
+    const { included, grouped, rows: categoryRows } = groupReportCategories(transactions, categories, accountsMap, kind)
     const rows = categoryRows.map((row, index) => ({ ...row, color: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }))
     const total = rows.reduce((sum, row) => sum + row.amount, 0)
     return { rows, total, included, grouped }
