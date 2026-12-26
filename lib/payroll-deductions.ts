@@ -13,8 +13,6 @@ export const PAYROLL_DEDUCTION_LABELS = [
   "Stock Offset",
 ] as const
 
-export type PayrollDeductionLabel = (typeof PAYROLL_DEDUCTION_LABELS)[number]
-
 export const TAX_PAYROLL_DEDUCTION_LABELS = ["CPP", "CPP2", "EI", "FIT", "PIT"] as const
 export const INSURANCE_PAYROLL_DEDUCTION_LABELS = [
   "LTD",
@@ -29,22 +27,14 @@ const INSURANCE_PAYROLL_DEDUCTION_LABEL_SET = new Set<string>(
   INSURANCE_PAYROLL_DEDUCTION_LABELS.map((label) => label.toUpperCase())
 )
 
-export function isTaxPayrollDeductionLabel(label: string | null | undefined): boolean {
-  const normalizedLabel = (label ?? "")
-    .replace(/\s*-\s*/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toUpperCase()
+function normalizePayrollLabel(label: string | null | undefined): string {
+  return (label ?? "").trim().replace(/\s+/g, " ").toUpperCase()
+}
 
-  return TAX_PAYROLL_DEDUCTION_LABEL_SET.has(normalizedLabel)
+export function isTaxPayrollDeductionLabel(label: string | null | undefined): boolean {
+  return TAX_PAYROLL_DEDUCTION_LABEL_SET.has(normalizePayrollLabel(label))
 }
 
 export function isInsurancePayrollDeductionLabel(label: string | null | undefined): boolean {
-  const normalizedLabel = (label ?? "")
-    .replace(/\s*-\s*/g, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toUpperCase()
-
-  return INSURANCE_PAYROLL_DEDUCTION_LABEL_SET.has(normalizedLabel)
+  return INSURANCE_PAYROLL_DEDUCTION_LABEL_SET.has(normalizePayrollLabel(label))
 }

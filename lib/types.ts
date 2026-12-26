@@ -166,7 +166,6 @@ export interface TransactionFilters {
   amountMax?: number
   dateStart?: Date
   dateEnd?: Date
-  tags: string[]
 }
 
 export interface Merchant {
@@ -174,15 +173,4 @@ export interface Merchant {
   user_id?: string
   name: string
   created_at?: Date
-}
-
-export interface TransactionSummary {
-  totalTransactions: number
-  largestIncome: number
-  largestExpense: number
-  averageTransaction: number
-  totalIncome: number
-  totalSpending: number
-  firstTransactionDate: Date | null
-  lastTransactionDate: Date | null
 }

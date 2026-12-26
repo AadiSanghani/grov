@@ -86,6 +86,7 @@ describe("indexed transaction ledger database", () => {
     expect(result.totalCount).toBe(1038)
     expect(result.summary.totalSpending).toBe(2099)
     expect((await ledger({ accounts: ["__unassigned__"], min: 100 })).transactions.map(row => row.id)).toEqual([2004])
+    expect((await ledger({ accounts: ["2", "__unassigned__"], min: 100 })).transactions.map(row => row.id)).toEqual([2004])
     expect((await ledger({ accounts: ["invalid", "999999999999999999"] })).totalCount).toBe(0)
   })
 

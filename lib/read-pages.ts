@@ -7,12 +7,10 @@
  */
 export async function* readPages<T>(
   read: (after: T | undefined, limit: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
-  pageSize = 500,
 ): AsyncGenerator<T[]> {
-  if (!Number.isInteger(pageSize) || pageSize < 1) throw new Error('Invalid page size')
   let after: T | undefined
   while (true) {
-    const { data, error } = await read(after, pageSize)
+    const { data, error } = await read(after, 500)
     if (error) throw error
     if (!data) throw new Error('Missing data while reading history')
     if (data.length === 0) return

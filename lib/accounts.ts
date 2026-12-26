@@ -1,6 +1,6 @@
 'use server'
 
-import { createServerSupabaseClient } from '@/ssr/client'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { auth } from '@clerk/nextjs/server'
 import { getCategoryFromAccountType, toLocalDateString } from './utils'
 
@@ -17,11 +17,7 @@ export interface Account {
 
 export async function getAccounts(options: { includeArchived?: boolean } = {}) {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-  
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
   
   let query = supabase
     .from('account_types')
@@ -45,16 +41,10 @@ export async function createAccount(data: {
   balance: number
 }) {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
+  const userId = await requireUserId()
   
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
-  
-  // Determine category based on account type
   const category = getCategoryFromAccountType(data.type)
   
-  // Map the incoming data to match database schema
   const accountData: Omit<Account, 'id'> = {
     account_name: data.name,
     account_type: data.type,
@@ -120,13 +110,8 @@ export async function updateAccountBalance(accountId: string | number, newBalanc
 
 export async function getAccountById(accountId: string | number) {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
+  const userId = await requireUserId()
   
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
-  
-  // Convert to number if it's a string
   const numericAccountId = typeof accountId === 'string' ? parseInt(accountId, 10) : accountId
   
   const { data, error } = await supabase
@@ -149,11 +134,7 @@ export async function updateAccount(
   data: { name?: string; type?: string; subtype?: string; balance?: number }
 ) {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const numericAccountId = typeof accountId === 'string' ? parseInt(accountId, 10) : accountId
 
@@ -199,11 +180,7 @@ export async function updateAccount(
 
 export async function deleteAccount(accountId: string | number) {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const numericAccountId = typeof accountId === 'string' ? parseInt(accountId, 10) : accountId
 

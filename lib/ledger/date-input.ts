@@ -13,6 +13,18 @@ export function formatDateForInput(date: Date): string {
   return `${day}/${month}/${year}`
 }
 
+function checkedCalendarDate(year: number, month: number, day: number): Date | null {
+  const candidate = new Date(year, month - 1, day)
+  if (
+    candidate.getFullYear() === year &&
+    candidate.getMonth() === month - 1 &&
+    candidate.getDate() === day
+  ) {
+    return normalizeCalendarDate(candidate)
+  }
+  return null
+}
+
 export function parseShortcutDateInput(
   rawValue: string,
   fallbackDate: Date
@@ -40,15 +52,7 @@ export function parseShortcutDateInput(
     const year = Number(yearStr)
     const month = Number(monthStr)
     const day = Number(dayStr)
-    const candidate = new Date(year, month - 1, day)
-    if (
-      candidate.getFullYear() === year &&
-      candidate.getMonth() === month - 1 &&
-      candidate.getDate() === day
-    ) {
-      return normalizeCalendarDate(candidate)
-    }
-    return null
+    return checkedCalendarDate(year, month, day)
   }
 
   const dayFirstDateMatch = value.match(
@@ -64,14 +68,7 @@ export function parseShortcutDateInput(
       year += 2000
     }
 
-    const candidate = new Date(year, month - 1, day)
-    if (
-      candidate.getFullYear() === year &&
-      candidate.getMonth() === month - 1 &&
-      candidate.getDate() === day
-    ) {
-      return normalizeCalendarDate(candidate)
-    }
+    return checkedCalendarDate(year, month, day)
   }
 
   return null
