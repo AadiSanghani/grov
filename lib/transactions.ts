@@ -2,7 +2,7 @@
 
 import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 import { recentTransactionsQuery } from './transaction-reads'
-import { Transaction } from './types'
+import type { PayrollDeduction, Transaction } from './types'
 import { createDeductions, deleteDeductionsByTransactionId, getDeductionsByTransactionId } from './deductions'
 import { normalizeIncomingSubtype, parseLocalDate, toDateOnlyString } from './utils'
 import { ledgerRequest, type LedgerPage } from './ledger/pagination'
@@ -87,6 +87,60 @@ export async function getTransactionsInRange(startDate: string, endDate: string)
     .gte('date', startDate).lte('date', endDate).order('date', { ascending: false })
   if (error) throw error
   return data?.map(mapTransactionForClient) as Transaction[]
+}
+
+type CashFlowDeduction = PayrollDeduction & { id: number }
+type CashFlowRow = TransactionRow & {
+  id: number
+  deductions: CashFlowDeduction[] | null
+  deduction_count: { count: number }[]
+}
+
+export async function getCashFlowTransactions(startDate: string, endDate: string): Promise<Transaction[]> {
+  const supabase = createServerSupabaseClient()
+  const userId = await requireUserId()
+  const deductionFields = 'id,label,amount,target_account_id'
+  const transactions: Transaction[] = []
+  let after: CashFlowRow | undefined
+  while (true) {
+    let query = supabase.from('transactions')
+      .select(`*, deductions:payroll_deductions(${deductionFields}), deduction_count:payroll_deductions(count)`, { count: 'exact' })
+      .eq('user_id', userId)
+      .eq('deductions.user_id', userId)
+      .eq('deduction_count.user_id', userId)
+      .gte('date', startDate).lte('date', endDate)
+      .order('date', { ascending: false }).order('id')
+      .order('id', { referencedTable: 'deductions' })
+    if (after) query = query.or(`date.lt.${after.date},and(date.eq.${after.date},id.gt.${after.id})`)
+    const { data, error, count } = await query.returns<CashFlowRow[]>()
+    if (error) throw error
+    if (!data || count === null) throw new Error('Missing cash flow transaction page')
+
+    for (const row of data) {
+      const transaction = mapTransactionForClient(row)
+      if (row.transaction_type === 'incoming') {
+        const deductions = row.deductions ?? []
+        const expected = row.deduction_count[0]?.count
+        if (!Number.isInteger(expected)) throw new Error('Missing cash flow deduction count')
+        // PostgREST also caps each embedded array, independently of the parent page.
+        while (deductions.length < expected) {
+          const last = deductions.at(-1)
+          if (!last) throw new Error('Missing cash flow deductions')
+          const next = await supabase.from('payroll_deductions').select(deductionFields)
+            .eq('user_id', userId).eq('transaction_id', row.id)
+            .gt('id', last.id).order('id').limit(expected - deductions.length)
+          if (next.error) throw next.error
+          if (!next.data?.length) throw new Error('Incomplete cash flow deductions')
+          deductions.push(...next.data)
+        }
+        transaction.deductions = deductions
+      }
+      transactions.push(transaction)
+    }
+    if (data.length === count) return transactions
+    after = data.at(-1)
+    if (!after) throw new Error('Incomplete cash flow transactions')
+  }
 }
 
 export async function getRecentTransactionsForAccount(accountId: string | number, limit = 10) {

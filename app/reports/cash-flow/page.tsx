@@ -3,20 +3,18 @@
 import { useEffect, useState, useMemo } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useReportsContext } from "../context"
-import { getTransactionsInRange } from "@/lib/transactions"
+import { getCashFlowTransactions } from "@/lib/transactions"
 import { Transaction } from "@/lib/types"
-import { MermaidSankey, buildSankeyData, type AccountMap, type DeductionsMap } from "@/components/mermaid-sankey"
+import { MermaidSankey, buildSankeyData, type AccountMap } from "@/components/mermaid-sankey"
 import { MetricStrip } from "@/components/metric-strip"
 import { ReportStatus } from "@/components/reports/report-status"
 import { formatCurrency, summarizeReport, toReportAccountMap } from "@/lib/report-summary"
 import { getAccounts } from "@/lib/accounts"
-import { getDeductionsForTransactions } from "@/lib/deductions"
 
 export default function CashFlowPage() {
   const { startDate, endDate } = useReportsContext()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getAccounts>>>([])
-  const [deductionsMap, setDeductionsMap] = useState<DeductionsMap>({})
   const [loading, setLoading] = useState(true)
   const [loadedPeriod, setLoadedPeriod] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -29,21 +27,12 @@ export default function CashFlowPage() {
       setError(null)
       try {
         const [txData, accData] = await Promise.all([
-          getTransactionsInRange(startDate, endDate),
+          getCashFlowTransactions(startDate, endDate),
           getAccounts({ includeArchived: true }),
         ])
-        const txs = txData ?? []
-        // Publish transactions and their payroll deductions together.
-        const incomingIds = txs
-          .filter((t) => t.transaction_type === "incoming" && t.id)
-          .map((t) => t.id as string)
-        const dedMap = incomingIds.length > 0
-          ? await getDeductionsForTransactions(incomingIds)
-          : {}
         if (!active) return
-        setTransactions(txs)
+        setTransactions(txData ?? [])
         setAccounts(accData ?? [])
-        setDeductionsMap(dedMap)
         setLoadedPeriod(`${startDate} to ${endDate}`)
       } catch (err) {
         console.error("Failed to fetch report data:", err)
@@ -61,8 +50,8 @@ export default function CashFlowPage() {
   const summary = useMemo(() => summarizeReport(transactions, accountsMap), [transactions, accountsMap])
 
   const sankeyData = useMemo(
-    () => buildSankeyData(transactions, accountsMap, deductionsMap),
-    [transactions, accountsMap, deductionsMap]
+    () => buildSankeyData(transactions, accountsMap),
+    [transactions, accountsMap]
   )
 
   const status = <ReportStatus loading={loading} error={error} loadedPeriod={loadedPeriod} onRetry={() => setRetry((value) => value + 1)} />
