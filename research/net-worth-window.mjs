@@ -10,7 +10,6 @@ import { build } from 'esbuild'
 import { openNetWorthDatabase, seedDailyHistory } from '../tests/fixtures/net-worth-db.mjs'
 
 const user = 'waterfall-fixture'
-const start = '2026-12-01'
 const end = '2026-12-26'
 
 // Compile the checkout's server actions and its ssr/client. Only Clerk is replaced.
@@ -37,7 +36,6 @@ compileFunction(compiled.outputFiles[0].text, ['module', 'exports', 'require'])(
 )
 const { getNetWorthHistory } = actions.exports
 
-const args = [start, end, 'daily']
 const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]
 async function timed(run) {
   const since = performance.now()
@@ -45,7 +43,8 @@ async function timed(run) {
   return performance.now() - since
 }
 
-async function measure(size, accounts, days) {
+async function measure(size, accounts, days, start = '2026-12-01', granularity = 'daily') {
+  const args = [start, end, granularity]
   const db = await openNetWorthDatabase()
   async function payload() {
     const { rows } = await db.query('select public.get_net_worth_history($1, $2, $3)::text as points', args)
@@ -55,9 +54,24 @@ async function measure(size, accounts, days) {
   try {
     await seedDailyHistory(db, accounts, days)
     await db.exec(`set role authenticated; set request.jwt.claims = '{"sub":"waterfall-fixture"}'`)
+    if (process.argv.includes('--low-memory')) await db.exec("set work_mem = '256kB'")
     const body = await payload()
     const expected = JSON.parse(body)
-    assert.equal(expected.length, 26)
+    const snapshots = new Map()
+    for (let day = 0; day < days; day++) {
+      const date = new Date(Date.UTC(2026, 11, 27 - days + day)).toISOString().slice(0, 10)
+      if (date < start) continue
+      let assets = 0
+      let liabilities = 0
+      for (let id = 1; id <= accounts; id++) {
+        const balance = 100 * id + day
+        if (id % 4 === 0) liabilities += balance
+        else assets += balance
+      }
+      const key = granularity === 'monthly' ? date.slice(0, 7) : date
+      snapshots.set(key, { date: key, total_assets: assets, total_liabilities: liabilities, net_worth: assets - liabilities })
+    }
+    assert.deepEqual(expected, [...snapshots.values()])
     if (process.env.REFERENCE_FILE) {
       const before = JSON.parse(await readFile(process.env.REFERENCE_FILE, 'utf8'))
       assert.deepEqual(expected, before[size])
@@ -85,7 +99,7 @@ async function measure(size, accounts, days) {
         assert.equal(req.headers.authorization, 'Bearer fixture')
         let request = ''
         for await (const chunk of req) request += chunk
-        assert.deepEqual(JSON.parse(request), { p_start: start, p_end: end, p_granularity: 'daily' })
+        assert.deepEqual(JSON.parse(request), { p_start: start, p_end: end, p_granularity: granularity })
         const response = executeSQL ? await payload() : body
         await delay(latency)
         if (drop === 'socket') return req.socket.destroy()
@@ -107,7 +121,7 @@ async function measure(size, accounts, days) {
     await once(http, 'listening')
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:' + http.address().port
     process.env.NEXT_PUBLIC_SUPABASE_KEY = 'fixture'
-    const read = async () => assert.deepEqual(await getNetWorthHistory(start, end), expected)
+    const read = async () => assert.deepEqual(await getNetWorthHistory(start, end, granularity), expected)
     await read()
     for (executeSQL of [false, true]) {
       for (latency of [2, 40]) {
@@ -136,5 +150,11 @@ async function measure(size, accounts, days) {
   }
 }
 
-await measure('normal', 5, 90)
-await measure('huge', 25, 2000)
+if (process.argv.includes('--wide')) {
+  for (const granularity of ['daily', 'monthly']) {
+    await measure('dense-' + granularity, 80, 2000, '2020-01-01', granularity)
+  }
+} else {
+  await measure('normal', 5, 90)
+  await measure('huge', 25, 2000)
+}

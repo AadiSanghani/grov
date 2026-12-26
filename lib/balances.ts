@@ -193,8 +193,8 @@ export async function getNetWorthHistory(
   granularity: 'daily' | 'monthly' = 'daily'
 ): Promise<NetWorthDataPoint[]> {
   const supabase = createServerSupabaseClient()
-  const userId = await requireUserId()
-  
+  await requireUserId()
+
   const { data, error } = await supabase.rpc('get_net_worth_history', {
     p_start: startDate,
     p_end: endDate,
