@@ -1,7 +1,7 @@
 import { createAdminSupabaseClient } from '@/ssr/admin'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { warmDefaultFxPairs } from '@/lib/investments/fx'
-import { refreshQuoteAndRecentHistory } from '@/lib/investments/market-data'
+import { warmMarketCacheForSecurity } from '@/lib/investments/market-data'
 import type { InvestmentSecurity, InvestmentSyncSlot, SyncRunResult } from '@/lib/investments/types'
 import { formatDateForEt, getEtHourMinute } from '@/lib/investments/utils'
 
@@ -215,7 +215,7 @@ export async function runInvestmentMarketSync(input: {
 
   for (const security of securities) {
     try {
-      await refreshQuoteAndRecentHistory(security, {
+      await warmMarketCacheForSecurity(security, {
         supabaseClient: supabase,
       })
       successCount += 1
