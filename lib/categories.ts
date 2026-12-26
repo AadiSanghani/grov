@@ -1,7 +1,6 @@
 'use server'
 
-import { createServerSupabaseClient } from '@/ssr/client'
-import { auth } from '@clerk/nextjs/server'
+import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
 
 export interface Category {
   id?: number
@@ -88,11 +87,7 @@ async function seedDefaultCategories(userId: string): Promise<void> {
 
 export async function getCategories() {
   const supabase = createServerSupabaseClient()
-  const { userId } = await auth()
-
-  if (!userId) {
-    throw new Error('User not authenticated')
-  }
+  const userId = await requireUserId()
 
   const { data, error } = await supabase
     .from('categories')

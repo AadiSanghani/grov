@@ -24,7 +24,6 @@ vi.mock("recharts", async (importOriginal) => {
 
 function spendingData(): SpendingSeriesResult {
   return {
-    rangeKey: "this_month_vs_last_month",
     current: {
       label: "November 2026", total: 120,
       points: [50, 50, 120].map((amount, index) => ({ date: `2026-11-0${index + 1}`, label: `Nov ${index + 1}`, amount })),

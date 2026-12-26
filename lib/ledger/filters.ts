@@ -1,5 +1,5 @@
-import type { Transaction, TransactionFilters } from "@/lib/types"
-import { categoryNameToValue, toLocalDateString } from "@/lib/utils"
+import type { TransactionFilters } from "@/lib/types"
+import { toLocalDateString } from "@/lib/utils"
 import { parseShortcutDateInput } from "./date-input"
 
 export const defaultFilters: TransactionFilters = {
@@ -8,7 +8,6 @@ export const defaultFilters: TransactionFilters = {
   search: "",
   account_types: [],
   categories: [],
-  tags: [],
 }
 const keys = [
   "q",
@@ -66,52 +65,4 @@ export function serializeFilters(filters: TransactionFilters, existing = "") {
   if (filters.amountMax !== undefined)
     params.set("max", String(filters.amountMax))
   return params.toString()
-}
-
-export function filterTransactions(
-  transactions: Transaction[],
-  filters: TransactionFilters
-) {
-  const search = filters.search.toLowerCase()
-  const start = filters.dateStart && toLocalDateString(filters.dateStart)
-  const end = filters.dateEnd && toLocalDateString(filters.dateEnd)
-  return transactions
-    .filter((t) => {
-      if (
-        search &&
-        ![t.merchant, t.category, t.notes ?? ""].some((value) =>
-          value.toLowerCase().includes(search)
-        )
-      )
-        return false
-      if (
-        filters.account_types.length &&
-        !filters.account_types.includes(t.account_type_id ?? "__unassigned__")
-      )
-        return false
-      if (
-        filters.categories.length &&
-        !filters.categories.includes(t.category) &&
-        !filters.categories.includes(categoryNameToValue(t.category))
-      )
-        return false
-      if (filters.amountMin !== undefined && t.amount < filters.amountMin)
-        return false
-      if (filters.amountMax !== undefined && t.amount > filters.amountMax)
-        return false
-      if (start && toLocalDateString(t.date) < start) return false
-      if (end && toLocalDateString(t.date) > end) return false
-      return true
-    })
-    .sort((a, b) => {
-      const comparison =
-        filters.sortBy === "date"
-          ? a.date.getTime() - b.date.getTime()
-          : filters.sortBy === "amount"
-            ? a.amount - b.amount
-            : a.merchant.localeCompare(b.merchant)
-      return comparison
-        ? comparison * (filters.sortOrder === "asc" ? 1 : -1)
-        : (b.created_at?.getTime() ?? 0) - (a.created_at?.getTime() ?? 0)
-    })
 }

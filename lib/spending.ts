@@ -26,7 +26,6 @@ export interface SpendingCategoryChange {
 }
 
 export interface SpendingSeriesResult {
-  rangeKey: SpendingRangeKey
   categoryChanges: SpendingCategoryChange[]
   current: {
     label: string
@@ -146,7 +145,6 @@ export async function getSpendingSeries(
     .slice(0, 5)
 
   return {
-    rangeKey,
     current: { label: format(today, "MMMM yyyy"), total: current.total, points: current.points },
     comparison: {
       label: previousMonths.length === 1 ? format(comparisonMonths[0], "MMMM yyyy") : "3-month average",

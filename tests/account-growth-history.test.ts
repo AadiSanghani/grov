@@ -5,7 +5,10 @@ import { getAccountGrowthHistory } from '@/lib/balances'
 import { createServerSupabaseClient } from '@/ssr/client'
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'owner' }) }))
-vi.mock('@/ssr/client', () => ({ createServerSupabaseClient: vi.fn() }))
+vi.mock(import('@/ssr/client'), async (importOriginal) => ({
+  ...await importOriginal(),
+  createServerSupabaseClient: vi.fn(),
+}))
 
 const history = Array.from({ length: 1831 }, (_, i) => ({
   date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10),

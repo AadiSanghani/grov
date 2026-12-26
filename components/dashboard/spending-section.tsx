@@ -10,7 +10,6 @@ import { readRangeKey, SPENDING_RANGE_OPTIONS } from "./range-options"
 import { DashboardReadError } from "./read-error"
 
 const EMPTY_DATA: SpendingSeriesResult = {
-  rangeKey: "this_month_vs_last_month",
   categoryChanges: [],
   current: { label: "", total: 0, points: [] },
 }

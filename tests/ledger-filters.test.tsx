@@ -2,25 +2,11 @@ import { act, fireEvent, renderHook, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import {
   defaultFilters,
-  filterTransactions,
   parseFilters,
   serializeFilters,
 } from "@/lib/ledger/filters"
 import { useLedgerFilters } from "@/hooks/use-ledger-filters"
-import type { Transaction } from "@/lib/types"
 
-const row = (
-  merchant: string,
-  amount: number,
-  account_type_id: string | null
-): Transaction => ({
-  merchant,
-  amount,
-  account_type_id,
-  date: new Date(2026, 9, 31),
-  category: "Dining Out",
-  transaction_type: "outgoing",
-})
 describe("ledger filters", () => {
   it("round trips every supported filter, preserving unrelated query parameters", () => {
     const input = {
@@ -52,22 +38,6 @@ describe("ledger filters", () => {
       amountMin: undefined,
       amountMax: undefined,
     })
-  })
-  it("combines unassigned and assigned accounts and sorts merchants in the requested direction", () => {
-    const rows = [
-      row("Zebra", 10, null),
-      row("Apple", 20, "1"),
-      row("Elsewhere", 30, "2"),
-    ]
-    expect(
-      filterTransactions(rows, {
-        ...defaultFilters,
-        account_types: ["__unassigned__", "1"],
-        sortBy: "merchant",
-        sortOrder: "asc",
-      }).map((r) => r.merchant)
-    ).toEqual(["Apple", "Zebra"])
-    expect(rows[0].merchant).toBe("Zebra")
   })
   it("restores URL filters on navigation and remount without scrolling", () => {
     window.history.replaceState(null, "", "/transactions?account=1&q=coffee")

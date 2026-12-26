@@ -96,7 +96,6 @@ export function reportTrend(transactions: Transaction[], accountsMap: AccountMap
     buckets.set(key, { date: key, income: 0, spending: 0 })
   }
   for (const transaction of transactions) {
-    if (!isReportIncome(transaction, accountsMap) && transaction.transaction_type !== "outgoing") continue
     const transactionDate = toLocalDateString(transaction.date)
     const date = monthly ? `${transactionDate.slice(0, 7)}-01` : transactionDate
     const bucket = buckets.get(date)

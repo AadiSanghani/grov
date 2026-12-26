@@ -90,7 +90,7 @@ describe("transaction editor", () => {
     const pending = deferred()
     actions.update
       .mockReturnValueOnce(pending.promise)
-      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ account_type_id: 2, source_type: "server-confirmed" })
     const updated = vi.fn()
     render(
       <EditTransactionDialog
@@ -129,6 +129,8 @@ describe("transaction editor", () => {
         "10",
         expect.objectContaining({
           notes: "new draft",
+          account_type_id: "2",
+          source_type: "server-confirmed",
           spending_amount: 40,
           to_account_type_id: null,
         })
@@ -173,12 +175,34 @@ describe("transaction editor", () => {
     expect(to).toHaveTextContent("Savings")
   })
 
+  it("keeps the duplicate date default and rejects matching transfer accounts after From changes", async () => {
+    const user = userEvent.setup()
+    render(<AddTransactionDialog
+      {...props}
+      defaultDate={new Date(2026, 11, 25)}
+      duplicateFrom={{ ...transaction, transaction_type: "transfer", to_account_type_id: "2" }}
+    />)
+    expect(screen.getByLabelText("Date")).toHaveValue("25/12/2026")
+    expect(screen.getByLabelText("Amount")).toHaveValue("$100.00")
+    expect(screen.getByRole("combobox", { name: "To account" })).toHaveTextContent("Savings")
+    screen.getByRole("combobox", { name: "From account" }).focus()
+    await user.keyboard("Sa{Enter}")
+    await user.click(screen.getByRole("button", { name: "Add transaction" }))
+    expect(screen.getByText("From and To accounts must be different.")).toBeVisible()
+    expect(actions.create).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "" } })
+    await user.click(screen.getByRole("button", { name: "Add transaction" }))
+    expect(screen.getByLabelText("Amount")).toHaveFocus()
+    expect(screen.getByText("Please enter a valid amount.")).toBeVisible()
+  })
+
   it("creates once with the entered date and share, then clears financial details for add another", async () => {
     const user = userEvent.setup()
     const pending = deferred()
     actions.create.mockReturnValue(pending.promise)
-    const created = vi.fn()
-    render(<AddTransactionDialog {...props} onTransactionCreated={created} />)
+    const refresh = vi.fn()
+    render(<AddTransactionDialog {...props} onAfterSave={refresh} />)
     fireEvent.change(screen.getByLabelText("Amount"), {
       target: { value: "100" },
     })
@@ -206,10 +230,9 @@ describe("transaction editor", () => {
       ctrlKey: true,
     })
     expect(actions.create).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
     await act(async () => pending.resolve({ id: "created-1" }))
-    expect(created).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "created-1", spending_amount: 40 })
-    )
+    expect(refresh).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText("Amount")).toHaveValue("$")
     expect(screen.getByLabelText("My share")).toHaveValue("$")
     expect(screen.getByLabelText("Date")).toHaveValue("25/12/2026")
@@ -223,15 +246,18 @@ describe("transaction editor", () => {
     const user = userEvent.setup()
     actions.deductions
       .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ label: "RRSP", amount: 25, target_account_id: 3 }])
     actions.update.mockResolvedValue({})
     render(
       <EditTransactionDialog
         {...props}
+        accounts={[...accounts, { ...accounts[0], id: 3, account_type: "Investments", account_name: "Retirement" }]}
         transaction={{
           ...transaction,
           transaction_type: "incoming",
           incoming_subtype: "reimbursement",
+          affects_balance: false,
+          account_type_id: null,
         }}
         onTransactionUpdated={vi.fn()}
       />
@@ -248,12 +274,23 @@ describe("transaction editor", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled()
     )
+    expect(screen.getByRole("option", { name: "Retirement (Checking)", selected: true })).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue("$25.00"), { target: { value: "30" } })
+    expect(screen.getByText("$130.00")).toBeVisible()
+    await user.click(screen.getByRole("button", { name: "Add deduction" }))
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(screen.getByText("Enter a label for this deduction.")).toBeVisible()
+    expect(actions.update).not.toHaveBeenCalled()
+    await user.click(screen.getAllByRole("button", { name: "Remove deduction" })[1])
     await user.click(screen.getByRole("button", { name: "Save changes" }))
     expect(actions.update).toHaveBeenCalledWith(
       "10",
       expect.objectContaining({
         incoming_subtype: "reimbursement",
+        account_type_id: null,
+        affects_balance: false,
         spending_amount: null,
+        deductions: [{ label: "RRSP", amount: 30, target_account_id: 3 }],
       })
     )
   })

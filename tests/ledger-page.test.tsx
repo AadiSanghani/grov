@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import Transactions from "@/app/transactions/page"
 import type { Transaction } from "@/lib/types"
@@ -46,11 +46,11 @@ function pageResult(rows = [transaction], page = 1, totalCount = rows.length): L
     summary: {
       totalTransactions: totalCount,
       totalIncome: 1000,
-      totalSpending: 25,
+      totalSpending: 250,
       largestIncome: 1000,
       largestExpense: 25,
-      averageTransaction: 1025 / Math.max(1, totalCount),
-      net: 975,
+      averageTransaction: 1250 / Math.max(1, totalCount),
+      net: 750,
     },
   }
 }
@@ -144,7 +144,10 @@ describe("ledger loading and mutations", () => {
     )
     render(<Transactions />)
     await screen.findByText("Coffee")
-    expect(screen.getByText("+$1,000.00")).toBeVisible()
+    const summary = within(screen.getByLabelText("Filtered transaction summary"))
+    for (const [label, value] of [["Income", "+$1,000.00"], ["Spending", "-$250.00"], ["Net", "+$750.00"]]) {
+      expect(within(summary.getByText(label).parentElement!).getByText(value)).toBeVisible()
+    }
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled()
     screen.getByRole("button", { name: "Next page" }).focus()
     fireEvent.click(screen.getByRole("button", { name: "Next page" }))

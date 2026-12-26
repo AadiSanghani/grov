@@ -16,44 +16,24 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AccountTimelinePicker, getAccountDateRange, getAccountTimeline } from './account-timeline';
-import { Archive, ChevronDown, ChevronRight, Pencil, Plus, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, Pencil, Plus } from 'lucide-react';
 import { formatCurrency } from '@/lib/report-summary';
-import { accountIcons, CATEGORY_COLORS } from '@/lib/constants';
+import { CATEGORY_COLORS } from '@/lib/constants';
+import { transformAccountsFromApi, type DisplayAccount as Account } from '@/lib/account-display';
+import { ASSET_TYPES, LIABILITY_TYPES } from '@/lib/account-types';
 import { getAccounts, deleteAccount } from '@/lib/accounts';
 import { toast } from 'sonner';
 import { getNetWorthHistory } from '@/lib/balances';
 import { NetWorthDataPoint } from '@/lib/types';
 import { format } from 'date-fns';
 
-interface Account {
-  id: string;
-  type: string;
-  name: string;
-  subtype: string;
-  balance: number;
-  icon: unknown;
-  lastUpdated: string;
-}
+
 
 interface AccountDisplayGroup {
   key: string
   label: string
   accounts: Account[]
 }
-
-const ASSET_TYPES = ['Cash', 'Investments', 'Real Estate', 'Valuables', 'Other Assets'];
-const LIABILITY_TYPES = ['Credit Card', 'Mortgage', 'Loans', 'Vehicles','Other Liabilities' ];
-
-const transformAccountsFromApi = (accountsData: Awaited<ReturnType<typeof getAccounts>>): Account[] =>
-  (accountsData || []).map((account) => ({
-    id: account.id?.toString() || '',
-    type: account.account_type,
-    name: account.account_name,
-    subtype: account.account_subtype || '',
-    balance: parseFloat(account.account_balance) || 0,
-    icon: accountIcons[account.account_type] || accountIcons['Cash'],
-    lastUpdated: 'Just now',
-  }));
 
 function BalanceBreakdown({ label, types, total, balancesByType }: {
   label: string;
@@ -125,12 +105,15 @@ export default function Accounts() {
     return () => { active = false; };
   }, [accountsRetry]);
 
+  const refreshAccounts = async () => {
+    setAccounts(transformAccountsFromApi(await getAccounts()));
+  };
+
   const handleDeleteAccount = async () => {
     if (!accountToDelete) return;
     try {
       await deleteAccount(accountToDelete.id);
-      const accountsData = await getAccounts();
-      setAccounts(transformAccountsFromApi(accountsData));
+      await refreshAccounts();
       setAccountToDelete(null);
       toast.success('Account archived');
     } catch (e) {
@@ -336,14 +319,14 @@ export default function Accounts() {
         <AddAccountDialog 
           open={isAddAccountOpen} 
           onOpenChange={setIsAddAccountOpen}
-          setAccounts={setAccounts}
+          onAfterSave={refreshAccounts}
         />
 
         <EditAccountDialog
           open={!!editingAccount}
           onOpenChange={(open) => !open && setEditingAccount(null)}
           account={editingAccount}
-          setAccounts={setAccounts}
+          onAfterSave={refreshAccounts}
         />
 
         <Dialog open={!!accountToDelete} onOpenChange={(open) => !open && setAccountToDelete(null)}>
@@ -399,7 +382,7 @@ export default function Accounts() {
                                 {!isCollapsed && (
                                     <div className="border-t">
                                         {group.accounts.map((account) => {
-                                            const IconComponent = account.icon as LucideIcon;
+                                            const IconComponent = account.icon;
                                             return (
                                             <div
                                                 key={account.id}
