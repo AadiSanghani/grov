@@ -1293,6 +1293,9 @@ function ManualSharedExpenseDialog({
     setAccountId((current) => current || firstAccountId)
   }, [firstAccountId, open])
 
+  // Release the modal during a pending save so its exit animation and ledger refresh do not compete.
+  if (submitting && !open) return null
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[560px]">
