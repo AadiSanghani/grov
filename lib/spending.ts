@@ -3,8 +3,9 @@
 import { startOfMonth, endOfMonth, subMonths, format, parseISO, isValid, eachDayOfInterval } from "date-fns"
 
 import { getCategories } from "@/lib/categories"
-import { getTransactionsInRange } from "@/lib/transactions"
-import { categoryNameToValue, getSpendingAmount, toLocalDateString } from "@/lib/utils"
+import { auth } from "@clerk/nextjs/server"
+import { createServerSupabaseClient } from "@/ssr/client"
+import { categoryNameToValue, toLocalDateString } from "@/lib/utils"
 
 export type SpendingRangeKey =
   | "this_month_vs_last_month"
@@ -53,23 +54,31 @@ function getMonthDateRange(anchor: Date, throughDay: number): DateRange {
   }
 }
 
-async function getMonthlySpending(range: DateRange, categoryThroughDay: number): Promise<{
-  total: number
-  points: SpendingPoint[]
-  categories: Map<string, number>
-}> {
-  const transactions = await getTransactionsInRange(range.start, range.end)
+interface SpendingTotal {
+  date: string
+  category: string
+  amount: number
+}
+
+async function readSpendingTotals(ranges: DateRange[]): Promise<SpendingTotal[]> {
+  const { userId } = await auth()
+  if (!userId) throw new Error("User not authenticated")
+  const { data, error } = await createServerSupabaseClient().rpc("get_dashboard_spending", {
+    p_month_ends: ranges.map((range) => range.end),
+  })
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error("Invalid dashboard spending response")
+  return data
+}
+
+function getMonthlySpending(range: DateRange, categoryThroughDay: number, totals: SpendingTotal[]) {
   const byDate = new Map<string, number>()
   const categories = new Map<string, number>()
 
-  for (const transaction of transactions ?? []) {
-    if (transaction.transaction_type !== "outgoing") continue
-    const dateKey = toLocalDateString(transaction.date)
-    if (dateKey < range.start || dateKey > range.end) continue
-    const amount = getSpendingAmount(transaction)
-    byDate.set(dateKey, (byDate.get(dateKey) ?? 0) + amount)
-    if (parseISO(dateKey).getDate() <= categoryThroughDay) {
-      const category = transaction.category || "uncategorized"
+  for (const { date, category, amount } of totals) {
+    if (date < range.start || date > range.end) continue
+    byDate.set(date, (byDate.get(date) ?? 0) + amount)
+    if (Number(date.slice(-2)) <= categoryThroughDay) {
       categories.set(category, (categories.get(category) ?? 0) + amount)
     }
   }
@@ -111,11 +120,12 @@ export async function getSpendingSeries(
       ? [1, 2, 3].map((months) => subMonths(today, months))
       : [subMonths(today, 1)]
   const throughDay = Math.min(today.getDate(), ...comparisonMonths.map((month) => endOfMonth(month).getDate()))
-  const [current, previousMonths, categories] = await Promise.all([
-    getMonthlySpending(getMonthDateRange(today, today.getDate()), throughDay),
-    Promise.all(comparisonMonths.map((month) => getMonthlySpending(getMonthDateRange(month, throughDay), throughDay))),
-    getCategories(),
-  ])
+  const ranges = [
+    getMonthDateRange(today, today.getDate()),
+    ...comparisonMonths.map((month) => getMonthDateRange(month, throughDay)),
+  ]
+  const [totals, categories] = await Promise.all([readSpendingTotals(ranges), getCategories()])
+  const [current, ...previousMonths] = ranges.map((range) => getMonthlySpending(range, throughDay, totals))
 
   const comparisonPoints = previousMonths[0].points.map((point, index) => ({
     ...point,
