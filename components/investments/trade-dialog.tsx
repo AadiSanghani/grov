@@ -175,6 +175,25 @@ export function InvestmentsTradeDialog({
     }
   }
 
+  const accountSelect = useMemo(() => (
+    <Select
+      value={form.account_type_id}
+      onValueChange={(value) => setForm((prev) => ({ ...prev, account_type_id: value }))}
+      disabled={isEditing}
+    >
+      <SelectTrigger id="investment-account">
+        <SelectValue placeholder="Select account" />
+      </SelectTrigger>
+      <SelectContent>
+        {accounts.map((account) => (
+          <SelectItem key={account.id} value={account.id}>
+            {account.account_name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ), [accounts, form.account_type_id, isEditing])
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[700px]">
@@ -185,22 +204,7 @@ export function InvestmentsTradeDialog({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="investment-account">Account</Label>
-            <Select
-              value={form.account_type_id}
-              onValueChange={(value) => setField('account_type_id', value)}
-              disabled={isEditing}
-            >
-              <SelectTrigger id="investment-account">
-                <SelectValue placeholder="Select account" />
-              </SelectTrigger>
-              <SelectContent>
-                {accounts.map((account) => (
-                  <SelectItem key={account.id} value={account.id}>
-                    {account.account_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {accountSelect}
           </div>
 
           <div className="space-y-1.5">
