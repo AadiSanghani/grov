@@ -193,6 +193,7 @@ async function service() {
         sql = 'select ' + cols + ' from account_types where ' + where + ' order by id limit ' + cap
       } else if (table === 'payroll_deductions') {
         if (p.has('id')) {
+          cursor = true
           assert.equal(p.get('select'), 'id,label,amount,target_account_id')
           params.push(Number(p.get('transaction_id').slice(3)), Number(p.get('id').slice(3)))
           sql =

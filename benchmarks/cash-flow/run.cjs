@@ -199,12 +199,10 @@ async function main() {
       verify(await perform(candidate), expected)
       outputData.edges.push(edge)
     }
-    // Drop the second account page, then a transaction page, then the finished Next response.
-    for (const fault of ['account_types', 'transactions', 'lost-action', 'truncated-action']) {
-      const expected = reference(
-        await api.seed(180, fault === 'account_types' ? 'accounts' : undefined),
-        reducers,
-      )
+    // Exercise each database continuation and the completed Next response.
+    for (const fault of ['account_types', 'transactions', 'payroll_deductions', 'lost-action', 'truncated-action']) {
+      const edge = { account_types: 'accounts', payroll_deductions: 'deductions' }[fault]
+      const expected = reference(await api.seed(180, edge), reducers)
       api.state.cap = fault === 'transactions' ? 100 : 1000
       const initial = await perform(candidate)
       verify(initial, expected)
