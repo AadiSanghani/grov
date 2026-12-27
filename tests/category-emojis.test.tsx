@@ -19,7 +19,7 @@ const transaction: Transaction = {
 it.each(["ledger", "dashboard"])("shows category emojis with readable labels in the %s", (view) => {
   render(view === "ledger"
     ? <TransactionList transactions={[transaction]} categories={categories} onTransactionClick={vi.fn()} onDuplicateTransaction={vi.fn()} />
-    : <RecentTransactionsCard transactions={[transaction]} categories={categories} accounts={[]} />)
+    : <RecentTransactionsCard transactions={[{ ...transaction, transferLabel: null }]} categories={categories} />)
 
   expect(screen.getByText("Dining Out")).toBeInTheDocument()
   expect(screen.getByText("🍽️")).toHaveAttribute("aria-hidden", "true")

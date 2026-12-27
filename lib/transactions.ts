@@ -60,12 +60,22 @@ export async function getTransactions() {
   return data?.map(mapTransactionForClient) as Transaction[]
 }
 
-export async function getRecentTransactions(): Promise<Transaction[]> {
+type AccountLabel = { account_name: string | null } | null
+
+export type RecentTransaction = Transaction & { transferLabel: string | null }
+
+export async function getRecentTransactions(): Promise<RecentTransaction[]> {
   const supabase = createServerSupabaseClient()
   const userId = await requireUserId()
   const { data, error } = await recentTransactionsQuery(supabase, userId)
+    .returns<(TransactionRow & { source_account: AccountLabel; destination_account: AccountLabel })[]>()
   if (error) throw error
-  return (data ?? []).map(mapTransactionForClient)
+  return (data ?? []).map(row => ({
+    ...mapTransactionForClient(row),
+    transferLabel: row.transaction_type === 'transfer'
+      ? `${row.source_account?.account_name ?? 'Unassigned'} → ${row.destination_account?.account_name ?? 'Unassigned'}`
+      : null,
+  }))
 }
 
 export async function getTransactionPage(filters: TransactionFilters, page = 1): Promise<LedgerPage> {
@@ -92,11 +102,9 @@ export async function getTransactionsInRange(startDate: string, endDate: string)
 export async function getRecentTransactionsForAccount(accountId: string | number, limit = 10) {
   const supabase = createServerSupabaseClient()
   const userId = await requireUserId()
-  const account = String(accountId)
-  const { data, error } = await supabase
-    .from('transactions').select('*').eq('user_id', userId)
-    .or(`account_type_id.eq.${account},to_account_type_id.eq.${account}`)
-    .order('date', { ascending: false }).order('created_at', { ascending: false }).limit(limit)
+  if (accountId == null) throw new Error('Invalid account id')
+  const { data, error } = await recentTransactionsQuery(supabase, userId, accountId, limit)
+    .returns<TransactionRow[]>()
   if (error) throw error
   return data?.map(mapTransactionForClient) as Transaction[]
 }

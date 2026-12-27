@@ -130,6 +130,28 @@ test('history paging propagates failures instead of returning partial or zero hi
   }, /Missing data/)
 })
 
+test('account activity shares the indexed order and scopes both sides of a transfer to its user', async () => {
+  const { createClient } = await import('@supabase/supabase-js')
+  let sentUrl
+  const client = createClient('https://example.test', 'synthetic-test-key', {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (url) => {
+      sentUrl = new URL(url)
+      return new Response('[]', { headers: { 'Content-Type': 'application/json' } })
+    } },
+  })
+  const { error } = await recentTransactionsQuery(client, 'user-test', '38', 7)
+  assert.equal(error, null)
+  assert.equal(sentUrl.searchParams.get('user_id'), 'eq.user-test')
+  assert.equal(sentUrl.searchParams.get('or'), '(account_type_id.eq.38,to_account_type_id.eq.38)')
+  assert.equal(sentUrl.searchParams.get('order'), 'date.desc.nullslast,created_at.desc.nullslast,id.desc')
+  assert.equal(sentUrl.searchParams.get('limit'), '7')
+  assert.equal(sentUrl.searchParams.get('select'), '*')
+  for (const invalid of ['', '1,account_type_id.gt.0', '-1', '1.5']) {
+    assert.throws(() => recentTransactionsQuery(client, 'user-test', invalid), /Invalid account/)
+  }
+})
+
 test('concurrent CAD valuations reuse same-date FX, preserve historical rates and isolate new requests', async () => {
   const calls = []
   const fetchRate = async (...args) => { calls.push(args); return 1.42 }
@@ -178,9 +200,13 @@ test('the real Supabase builder sends the bounded user-scoped recent activity qu
   assert.equal(sentUrl.pathname, '/rest/v1/transactions')
   sentUrl.searchParams.sort()
   assert.deepEqual([...sentUrl.searchParams], [
+    ['destination_account.archived_at', 'is.null'],
+    ['destination_account.user_id', 'eq.user-test'],
     ['limit', '10'],
     ['order', 'date.desc.nullslast,created_at.desc.nullslast,id.desc'],
-    ['select', '*'],
+    ['select', '*,source_account:account_types!transactions_account_type_id_fkey(account_name),destination_account:account_types!transactions_to_account_type_id_fkey(account_name)'],
+    ['source_account.archived_at', 'is.null'],
+    ['source_account.user_id', 'eq.user-test'],
     ['user_id', 'eq.user-test'],
   ])
 })

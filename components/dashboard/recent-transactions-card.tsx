@@ -6,27 +6,18 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronRight } from "lucid
 
 import { DashboardCard } from "@/components/dashboard-card"
 import { cn, findCategoryByValue, getSpendingAmount, isReimbursementTransaction } from "@/lib/utils"
-import type { Transaction } from "@/lib/types"
+import type { RecentTransaction } from "@/lib/transactions"
 import type { Category } from "@/lib/categories"
-import type { Account } from "@/lib/accounts"
 
 interface RecentTransactionsCardProps {
-  transactions: Transaction[]
+  transactions: RecentTransaction[]
   categories: Category[]
-  accounts: Account[]
   loading?: boolean
-}
-
-function accountName(accounts: Account[], id: string | null | undefined): string {
-  if (id == null || id === '') return 'Unassigned'
-  const a = accounts.find((acc) => acc.id?.toString() === id)
-  return a?.account_name ?? 'Unassigned'
 }
 
 export function RecentTransactionsCard({
   transactions,
   categories,
-  accounts,
   loading,
 }: RecentTransactionsCardProps) {
   return (
@@ -63,10 +54,6 @@ export function RecentTransactionsCard({
             const isReimbursement = isReimbursementTransaction(transaction)
             const TransactionIcon = isTransfer ? ArrowLeftRight : transaction.transaction_type === "incoming" ? ArrowDownLeft : ArrowUpRight
             const categoryInfo = findCategoryByValue(categories, transaction.category)
-            const transferLabel =
-              isTransfer && transaction.to_account_type_id
-                ? `${accountName(accounts, transaction.account_type_id)} → ${accountName(accounts, transaction.to_account_type_id)}`
-                : null
 
             return (
               <li key={transaction.id}>
@@ -79,7 +66,7 @@ export function RecentTransactionsCard({
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      {transferLabel ?? transaction.merchant}
+                      {transaction.transferLabel ?? transaction.merchant}
                     </p>
                     {isReimbursement && (
                       <span className="mt-0.5 inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
