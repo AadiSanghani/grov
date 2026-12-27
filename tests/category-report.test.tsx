@@ -11,6 +11,8 @@ vi.mock("@/lib/categories", () => ({ getCategories: actions.categories }))
 vi.mock("@/lib/accounts", () => ({ getAccounts: actions.accounts }))
 const period = { startDate: "2026-10-01", endDate: "2026-10-31" }
 vi.mock("@/app/reports/context", () => ({ useReportsContext: () => period }))
+const auth: { userId: string | null; sessionId: string | null } = { userId: "alice", sessionId: "first" }
+vi.mock("@clerk/nextjs", () => ({ useAuth: () => auth }))
 vi.mock("recharts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("recharts")>()
   return {
@@ -35,6 +37,8 @@ function transaction(overrides: Partial<Transaction>): Transaction {
 
 beforeEach(() => {
   period.endDate = "2026-10-31"
+  auth.userId = "alice"
+  auth.sessionId = "first"
   window.history.replaceState(null, "", "/reports/spending")
   actions.categories.mockResolvedValue([
     { name: "Groceries", emoji: "", group_name: "Food" },
@@ -160,4 +164,84 @@ it("keeps the loaded page during a slow or failed period change and resets after
   expect(screen.getAllByText(/^Shop /)).toHaveLength(50)
   expect(screen.queryByRole("navigation")).toBeNull()
   expect(screen.queryByText("Shop 204")).toBeNull()
+})
+
+it.each(["income", "spending"] as const)("loads the selected dates and labels for each %s breakdown", async (kind) => {
+  const read = kind === "income" ? actions.income : actions.transactions
+  read.mockImplementation(async (_start: string, end: string) => [transaction({
+    merchant: end, amount: Number(end.slice(-2)), transaction_type: kind === "income" ? "incoming" : "outgoing",
+  })])
+  const view = render(<CategoryReport kind={kind} />)
+  for (const day of [31, 24, 17]) {
+    period.endDate = `2026-10-${day}`
+    view.rerender(<CategoryReport kind={kind} />)
+    expect(await screen.findByText(period.endDate)).toBeVisible()
+    expect(screen.getByRole("button", { name: /Groceries/ })).toHaveTextContent(`$${day}.00`)
+    expect(screen.getByText(`Total ${kind}`).nextElementSibling).toHaveTextContent(`$${day}.00`)
+  }
+  expect(read).toHaveBeenCalledTimes(3)
+  expect(actions.categories).toHaveBeenCalledTimes(1)
+})
+
+it("shares an in-flight label read across periods and retries it after rejection", async () => {
+  let rejectLabels!: (error: Error) => void
+  actions.categories.mockReturnValueOnce(new Promise((_, reject) => { rejectLabels = reject }))
+  actions.transactions.mockResolvedValueOnce([transaction({ merchant: "Old period" })])
+    .mockResolvedValue([transaction({ merchant: "New period" })])
+  const view = render(<CategoryReport kind="spending" />)
+  expect(actions.transactions).toHaveBeenCalledTimes(1)
+  expect(actions.categories).toHaveBeenCalledTimes(1)
+  period.endDate = "2026-10-24"
+  view.rerender(<CategoryReport kind="spending" />)
+  expect(actions.transactions).toHaveBeenCalledTimes(2)
+  expect(actions.categories).toHaveBeenCalledTimes(1)
+  await act(async () => rejectLabels(new Error("Category read failed")))
+  expect(screen.getByRole("alert")).toHaveTextContent("Unable to load this period")
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+  expect(await screen.findByText("New period")).toBeVisible()
+  expect(screen.getByRole("button", { name: /Groceries/ })).toBeVisible()
+  expect(actions.categories).toHaveBeenCalledTimes(2)
+})
+
+it("discards old rows and labels on user or session changes and reads external edits on remount", async () => {
+  actions.transactions.mockResolvedValue([transaction({ merchant: "Alice's market" })])
+  auth.sessionId = null
+  const view = render(<CategoryReport kind="spending" />)
+  expect(actions.transactions).not.toHaveBeenCalled()
+  expect(actions.categories).not.toHaveBeenCalled()
+  auth.sessionId = "first"
+  view.rerender(<CategoryReport kind="spending" />)
+  expect(await screen.findByText("Alice's market")).toBeVisible()
+
+  let finishLate!: (rows: Transaction[]) => void
+  actions.transactions.mockReturnValueOnce(new Promise((resolve) => { finishLate = resolve }))
+  period.endDate = "2026-10-24"
+  view.rerender(<CategoryReport kind="spending" />)
+
+  auth.userId = "bob"
+  auth.sessionId = "second"
+  actions.transactions.mockResolvedValue([transaction({ merchant: "Bob's market" })])
+  actions.categories.mockResolvedValue([])
+  view.rerender(<CategoryReport kind="spending" />)
+  expect(screen.queryByText("Alice's market")).toBeNull()
+  expect(screen.queryByRole("button", { name: /Groceries/ })).toBeNull()
+  expect(await screen.findByText("Bob's market")).toBeVisible()
+  await act(async () => finishLate([transaction({ merchant: "Late Alice row" })]))
+  expect(screen.queryByText("Late Alice row")).toBeNull()
+  expect(screen.getByRole("button", { name: /groceries/ })).toBeVisible()
+
+  auth.sessionId = "third"
+  view.rerender(<CategoryReport kind="spending" />)
+  expect(screen.queryByText("Bob's market")).toBeNull()
+  expect(await screen.findByText("Bob's market")).toBeVisible()
+  expect(actions.categories).toHaveBeenCalledTimes(3)
+  actions.categories.mockResolvedValue([{ name: "GROCERIES", emoji: "", group_name: "Food" }])
+  period.endDate = "2026-10-17"
+  view.rerender(<CategoryReport kind="spending" />)
+  await waitFor(() => expect(screen.queryByText("Updating report…")).toBeNull())
+  expect(screen.getByRole("button", { name: /groceries/ })).toBeVisible()
+  view.unmount()
+  render(<CategoryReport kind="spending" />)
+  expect(await screen.findByRole("button", { name: /GROCERIES/ })).toBeVisible()
+  expect(actions.categories).toHaveBeenCalledTimes(4)
 })
