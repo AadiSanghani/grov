@@ -31,7 +31,7 @@ export function AppShell({
 
   return (
     <SignedIn>
-      <DataProvider>
+      <DataProvider ledgerOpen={pathname === "/transactions"}>
         <SidebarProvider defaultOpen={defaultSidebarOpen}>
           <AppSidebar />
           <div className="min-w-0 flex-1">
