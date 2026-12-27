@@ -13,7 +13,7 @@ import { getAccounts } from "@/lib/accounts"
 import { getCategories, type Category } from "@/lib/categories"
 import { getTransactionsInRange } from "@/lib/transactions"
 import type { Transaction } from "@/lib/types"
-import type { AccountMap } from "@/components/mermaid-sankey"
+import type { AccountMap } from "@/lib/cash-flow-graph"
 import { groupReportCategories, previousReportRange, reportCurrency, reportTrend, summarizeReport, toReportAccountMap } from "@/lib/report-summary"
 
 interface OverviewData {

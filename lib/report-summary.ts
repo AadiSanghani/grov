@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, eachDayOfInterval, eachMonthOfInterval, format, parseISO, subDays } from "date-fns"
-import type { AccountMap } from "@/components/mermaid-sankey"
+import type { AccountMap } from "@/lib/cash-flow-graph"
 import type { Category } from "@/lib/categories"
-import type { Transaction } from "@/lib/types"
+import type { CashFlowTransaction, Transaction } from "@/lib/types"
 import { findCategoryByValue, getSpendingAmount, isIncomeForReporting, toLocalDateString } from "@/lib/utils"
 
 export const reportCurrency = new Intl.NumberFormat("en-US", {
@@ -66,7 +66,7 @@ export function groupReportCategories(
   return { included, rows, grouped }
 }
 
-export function summarizeReport(transactions: Transaction[], accountsMap: AccountMap) {
+export function summarizeReport(transactions: CashFlowTransaction[], accountsMap: AccountMap) {
   let income = 0
   let spending = 0
   let investmentInflows = 0
