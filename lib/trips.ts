@@ -3,6 +3,7 @@
 import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
 import { ensureTripOwnership, toNumericTripId } from './trip-access'
+import { readPages } from './read-pages'
 import {
   type Transaction,
   type Trip,
@@ -205,26 +206,6 @@ function classifyTripLinks(links: TripTransactionLinkRow[], tripId: number) {
   return { currentTripIds, otherTripIds }
 }
 
-async function getTransactionsByIds(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string,
-  transactionIds: number[]
-): Promise<Transaction[]> {
-  if (transactionIds.length === 0) return []
-
-  const { data, error } = await supabase
-    .from('transactions')
-    .select('*')
-    .eq('user_id', userId)
-    .in('id', transactionIds)
-
-  if (error) throw error
-
-  const mapped = ((data ?? []) as TransactionRow[]).map(mapTransactionRow)
-  mapped.sort((a, b) => b.date.getTime() - a.date.getTime())
-  return mapped
-}
-
 export async function getTripById(tripId: string | number): Promise<Trip> {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
@@ -330,6 +311,40 @@ export async function deleteTrip(tripId: string | number): Promise<void> {
   if (error) throw error
 }
 
+interface TripTransactionRow {
+  id: number
+  transactions: TransactionRow | null
+}
+
+async function readLinkedTransactions(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  userId: string,
+  tripId: number,
+) {
+  const transactions: Transaction[] = []
+
+  const pages = readPages<TripTransactionRow>((after, limit) => {
+    let query = supabase
+      .from('trip_transactions')
+      .select('id, transactions!trip_transactions_transaction_id_fkey(*)', after ? {} : { count: 'exact' })
+      .eq('user_id', userId)
+      .eq('transactions.user_id', userId)
+      .eq('trip_id', tripId)
+      .order('id')
+      .limit(limit)
+    if (after) query = query.gt('id', after.id)
+    return query.overrideTypes<TripTransactionRow[], { merge: false }>()
+  }, 1000)
+
+  for await (const links of pages) {
+    for (const link of links) {
+      if (!link.transactions) continue
+      transactions.push(mapTransactionRow(link.transactions))
+    }
+  }
+  return transactions
+}
+
 function isTripDate(value: string | null): boolean {
   if (value === null) return true
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -385,11 +400,11 @@ export async function getTripDetail(tripId: string | number): Promise<{
   const numericTripId = toNumericTripId(tripId)
 
   // The scoped trip read also verifies ownership; do not read it a second time.
-  const [trip, links] = await Promise.all([
+  const [trip, transactions] = await Promise.all([
     getTripById(numericTripId),
-    getTripLinkRows(supabase, userId, numericTripId),
+    readLinkedTransactions(supabase, userId, numericTripId),
   ])
-  const transactions = await getTransactionsByIds(supabase, userId, links.map((link) => link.transaction_id))
+  transactions.sort((a, b) => b.date.getTime() - a.date.getTime() || Number(a.id) - Number(b.id))
   return { trip, transactions, metrics: buildTripMetrics(trip, transactions) }
 }
 
