@@ -12,6 +12,8 @@ export function useInvestmentQuery<Result, Query = void>(
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
 
+  const invalidate = useCallback(() => { requestId.current += 1 }, [])
+
   const loadData = useCallback(async (input?: Query) => {
     const request = ++requestId.current
     setLoading(true)
@@ -33,8 +35,8 @@ export function useInvestmentQuery<Result, Query = void>(
 
   useEffect(() => {
     void loadData()
-    return () => { requestId.current += 1 }
-  }, [loadData])
+    return invalidate
+  }, [loadData, invalidate])
 
-  return { data, loading, error, loadData }
+  return { data, loading, error, loadData, invalidate }
 }
