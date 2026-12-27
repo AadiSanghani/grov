@@ -57,13 +57,22 @@ type DraftGroupKey = TripImportDraftTransaction["kind"]
 
 const DRAFT_PAGE_SIZE = 12
 
+const MAX_CACHED_CURRENCIES = 16
+const currencyFormatters = new Map<string, Intl.NumberFormat>()
+
 function formatCurrency(amount: number, currency = "CAD") {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
+  let formatter = currencyFormatters.get(currency)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+    if (currencyFormatters.size >= MAX_CACHED_CURRENCIES) currencyFormatters.clear()
+    currencyFormatters.set(currency, formatter)
+  }
+  return formatter.format(amount)
 }
 
 function accountOptions(accounts: Account[]) {
