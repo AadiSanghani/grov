@@ -3,6 +3,7 @@
 import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
 import { ensureTripOwnership, toNumericTripId } from './trip-access'
+import { readTripSharedLedger } from './trip-shared-ledger-read'
 import { readPages } from './read-pages'
 import {
   type Transaction,
@@ -211,7 +212,14 @@ export async function getTripById(tripId: string | number): Promise<Trip> {
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
 
-  const numericTripId = toNumericTripId(tripId)
+  return readOwnedTrip(supabase, userId, toNumericTripId(tripId))
+}
+
+async function readOwnedTrip(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  userId: string,
+  numericTripId: number,
+): Promise<Trip> {
   const { data, error } = await supabase
     .from('trips')
     .select('*')
@@ -388,24 +396,35 @@ export async function getTripsWithMetrics(): Promise<TripWithMetrics[]> {
   })
 }
 
-/** One read bundle for detail + metrics; no cross-user or cross-request cache. */
-export async function getTripDetail(tripId: string | number): Promise<{
-  trip: Trip
-  transactions: Transaction[]
-  metrics: TripMetrics
-}> {
+async function startTripDetailRead(tripId: string | number) {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
-  const numericTripId = toNumericTripId(tripId)
+  const id = toNumericTripId(tripId)
 
-  // The scoped trip read also verifies ownership; do not read it a second time.
-  const [trip, transactions] = await Promise.all([
-    getTripById(numericTripId),
-    readLinkedTransactions(supabase, userId, numericTripId),
-  ])
-  transactions.sort((a, b) => b.date.getTime() - a.date.getTime() || Number(a.id) - Number(b.id))
-  return { trip, transactions, metrics: buildTripMetrics(trip, transactions) }
+  const ownedTrip = readOwnedTrip(supabase, userId, id)
+  const detail = Promise.all([
+    ownedTrip,
+    readLinkedTransactions(supabase, userId, id),
+  ]).then(([trip, transactions]) => {
+    transactions.sort((a, b) => b.date.getTime() - a.date.getTime() || Number(a.id) - Number(b.id))
+    return { trip, transactions, metrics: buildTripMetrics(trip, transactions) }
+  })
+
+  return {
+    detail,
+    readSharedLedger: () => ownedTrip.then(() => readTripSharedLedger(supabase, userId, id)),
+  }
+}
+
+export async function getTripDetail(tripId: string | number) {
+  return (await startTripDetailRead(tripId)).detail
+}
+
+export async function getTripDetailPageData(tripId: string | number) {
+  const { detail, readSharedLedger } = await startTripDetailRead(tripId)
+  const [tripDetail, sharedLedger] = await Promise.all([detail, readSharedLedger()])
+  return { ...tripDetail, sharedLedger }
 }
 
 function buildTripMetrics(trip: Trip, transactions: Transaction[]): TripMetrics {

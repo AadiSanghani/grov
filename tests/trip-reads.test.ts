@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import { expect, test, vi } from 'vitest'
 import { createServerSupabaseClient } from '@/ssr/client'
-import { getTripDetail, getTripsWithMetrics } from '@/lib/trips'
+import { getTripDetail, getTripDetailPageData, getTripsWithMetrics } from '@/lib/trips'
+import { getTripSharedLedger } from '@/lib/trip-shared-ledger'
 
 const session = vi.hoisted(() => ({ userId: 'owner' as string | null }))
 vi.mock('server-only', () => ({}))
@@ -76,15 +77,20 @@ test('list rejects a dropped response and malformed successful data as a whole',
   expect(fetch).toHaveBeenCalledTimes(7)
 })
 
+function mockRest(respond: (table: string, params: URLSearchParams) => Response | Promise<Response>) {
+  mockFixtureFetch(async input => {
+    const url = new URL(String(input))
+    return respond(url.pathname.split('/').pop()!, url.searchParams)
+  })
+}
+
 function respond(trips: Response[], links: Response[]) {
   const requests: URLSearchParams[] = []
-  mockFixtureFetch(async (input) => {
-    const url = new URL(String(input))
-    const params = url.searchParams
+  mockRest((table, params) => {
     requests.push(params)
     expect(params.get('user_id')).toBe('eq.owner')
-    if (url.pathname === '/rest/v1/trips') return trips.shift()!
-    expect(url.pathname).toBe('/rest/v1/trip_transactions')
+    if (table === 'trips') return trips.shift()!
+    expect(table).toBe('trip_transactions')
     expect(params.get('select')).toBe('id,transactions!trip_transactions_transaction_id_fkey(*)')
     expect(params.get('transactions.user_id')).toBe('eq.owner')
     expect(params.get('order')).toBe('id.asc')
@@ -136,12 +142,134 @@ test('invalid IDs and signed-out reads reject before sending a query', async () 
   const fetch = vi.fn()
   mockFixtureFetch(fetch)
   await expect(getTripDetail(-1)).rejects.toThrow('Invalid trip id')
+  await expect(getTripDetailPageData(0)).rejects.toThrow('Invalid trip id')
+  await expect(getTripSharedLedger('bad')).rejects.toThrow('Invalid trip id')
   session.userId = null
   try {
     await expect(getTripDetail(1)).rejects.toThrow('User not authenticated')
+    await expect(getTripDetailPageData(1)).rejects.toThrow('User not authenticated')
+    await expect(getTripSharedLedger(1)).rejects.toThrow('User not authenticated')
     await expect(getTripsWithMetrics()).rejects.toThrow('User not authenticated')
   } finally {
     session.userId = 'owner'
   }
   expect(fetch).not.toHaveBeenCalled()
+})
+
+const entry = {
+  id: 2, trip_id: 1, user_id: 'owner', source: 'import', entry_kind: 'expense',
+  date: '2025-01-01', currency: 'CAD', self_share: 8, self_net: 2,
+}
+const batch = { id: 3, file_name: 'trip.csv', self_participant: 'Me', currency: 'CAD', status: 'imported', row_count: 1 }
+
+function holdTripRequests() {
+  const requests: string[] = []
+  const pending = new Map<string, (response: Response) => void>()
+  mockRest((table, params) => {
+    const key = table === 'trips' && params.get('select') === 'id' ? 'ownership' : table
+    requests.push(key)
+    expect(params.get('user_id')).toBe('eq.owner')
+    if (table === 'trips') {
+      expect(params.get('id')).toBe('eq.1')
+    } else if (table === 'trip_transactions') {
+      expect(params.get('trip_id')).toBe('eq.1')
+      expect(params.get('transactions.user_id')).toBe('eq.owner')
+    } else {
+      expect(params.get('trip_id')).toBe('eq.1')
+      if (table === 'trip_import_batches') {
+        expect(params.get('select')).toBe('id,file_name,self_participant,currency,status,row_count')
+      }
+    }
+    return new Promise(resolve => pending.set(key, resolve))
+  })
+  return {
+    async round(...tables: string[]) {
+      await vi.waitFor(() => expect(requests.slice().sort()).toEqual(tables.sort()))
+      requests.length = 0
+    },
+    reply(table: string, response: Response) {
+      pending.get(table)!(response)
+      pending.delete(table)
+    },
+    requests,
+  }
+}
+
+test('separate detail and ledger actions require two owner checks in five requests', async () => {
+  const db = holdTripRequests()
+  const result = Promise.all([getTripDetail(1), getTripSharedLedger(1)])
+  await db.round('trips', 'ownership', 'trip_transactions')
+  db.reply('trips', Response.json(trip))
+  db.reply('trip_transactions', page([]))
+  db.reply('ownership', Response.json({ id: 1 }))
+  await db.round('trip_shared_entries', 'trip_import_batches')
+  db.reply('trip_shared_entries', Response.json([entry]))
+  db.reply('trip_import_batches', Response.json([batch]))
+  const [, ledger] = await result
+  expect(ledger.summary.myTripSpend).toBe(8)
+})
+
+test.each(['complete', 'trip_shared_entries', 'trip_import_batches'])(
+  'page reads four scoped resources in two rounds with schema %s', async (missing) => {
+    const db = holdTripRequests()
+    async function readPage(missingTable?: string) {
+      const result = getTripDetailPageData('1')
+      await db.round('trips', 'trip_transactions')
+      db.reply('trips', Response.json(trip))
+      // Keep links pending: neither ledger query depends on their completion.
+      await db.round('trip_shared_entries', 'trip_import_batches')
+      db.reply('trip_transactions', page([{ id: 1, trip_id: 1, transactions: transaction }]))
+      for (const [table, rows] of [['trip_shared_entries', [entry]], ['trip_import_batches', [batch]]] as const) {
+        db.reply(table, table === missingTable
+          ? Response.json({ code: 'PGRST205', message: 'table missing' }, { status: 404 })
+          : Response.json(rows))
+      }
+      return result
+    }
+
+    const result = await readPage(missing)
+    expect(result.metrics).toMatchObject({ transactionCount: 1, totalSpend: 12 })
+    if (missing !== 'complete') {
+      expect(result.sharedLedger).toMatchObject({
+        entries: [], batches: [], summary: { importedRows: 0, myTripSpend: 0, currency: null },
+      })
+    }
+    const ledger = missing === 'complete' ? result.sharedLedger : (await readPage()).sharedLedger
+    expect(ledger).toMatchObject({
+      entries: [{ id: '2' }], batches: [{ id: '3' }],
+      summary: { importedRows: 1, myTripSpend: 8, paidByMe: 10, currency: 'CAD' },
+    })
+    expect(db.requests).toEqual([])
+  },
+)
+
+test.each([undefined, { ...trip, user_id: 'other' }])(
+  'missing and foreign trips stop before ledger reads', async (row) => {
+    const requests: string[] = []
+    mockRest((table, params) => {
+      requests.push(table)
+      if (table === 'trips') {
+        const visible = row && params.get('user_id') === 'eq.' + row.user_id
+        return Response.json(visible ? row : null)
+      }
+      return page([])
+    })
+    await expect(getTripDetailPageData(1)).rejects.toThrow('Trip not found')
+    expect(requests.sort()).toEqual(['trip_transactions', 'trips'])
+    requests.length = 0
+    await expect(getTripSharedLedger(1)).rejects.toThrow('Trip not found')
+    expect(requests).toEqual(['trips'])
+  },
+)
+
+test('a ledger read failure rejects the complete page', async () => {
+  const db = holdTripRequests()
+  const result = getTripDetailPageData(1)
+  await db.round('trips', 'trip_transactions')
+  db.reply('trips', Response.json(trip))
+  db.reply('trip_transactions', page([]))
+  await db.round('trip_shared_entries', 'trip_import_batches')
+  db.reply('trip_shared_entries', Response.json([]))
+  db.reply('trip_import_batches', Response.json({ message: 'read failed' }, { status: 400 }))
+  await expect(result).rejects.toMatchObject({ message: 'read failed' })
 })
