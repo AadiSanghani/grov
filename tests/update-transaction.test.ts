@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createClient } from '@supabase/supabase-js'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { updateTransaction } from '@/lib/transactions'
+import { createTransaction, updateTransaction } from '@/lib/transactions'
 import { createServerSupabaseClient } from '@/ssr/client'
 
 const { auth } = vi.hoisted(() => ({ auth: vi.fn() }))
@@ -23,7 +23,8 @@ beforeEach(() => {
   vi.mocked(createServerSupabaseClient).mockReturnValue(client)
   transport.mockReset().mockImplementation(async (_, init) => {
     if (init?.method === 'DELETE') return new Response(null, { status: 204 })
-    return Response.json({ ...stored, ...JSON.parse(String(init?.body ?? '{}')) })
+    const body = JSON.parse(String(init?.body ?? '{}'))
+    return Response.json({ ...stored, ...(body.p_transaction ?? body) })
   })
 })
 
@@ -59,12 +60,15 @@ it.each(['outgoing', 'incoming', 'transfer'] as const)('saves a full %s edit in 
     spending_amount: type === 'outgoing' ? 0 : null,
     to_account_type_id: type === 'transfer' ? '2' : null,
   })
-  expect(methods()).toEqual(type === 'incoming' ? ['PATCH', 'DELETE', 'POST'] : ['PATCH', 'DELETE'])
   expectScopedTransactionRequests()
-  const [url] = transport.mock.calls[1]
-  expect(new URL(String(url)).pathname).toBe('/rest/v1/payroll_deductions')
   if (type === 'incoming') {
-    expect(JSON.parse(String(transport.mock.calls[2][1]?.body))).toEqual([{ ...deduction, transaction_id: 7, user_id: 'owner', target_account_id: null }])
+    expect(methods()).toEqual(['POST'])
+    const [url, init] = transport.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/rest/v1/rpc/save_paycheck_with_deductions')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ p_id: '7', p_deductions: [deduction] })
+  } else {
+    expect(methods()).toEqual(['PATCH', 'DELETE'])
+    expect(new URL(String(transport.mock.calls[1][0])).pathname).toBe('/rest/v1/payroll_deductions')
   }
 })
 
@@ -85,9 +89,9 @@ it('derives a legacy null subtype from the stored category', async () => {
 })
 
 it.each([
-  ['foreign or missing row on a full edit', false, ['PATCH']],
+  ['foreign or missing row on a full edit', false, ['POST']],
   ['missing row on a partial read', true, ['GET']],
-  ['row disappeared after the partial read', true, ['GET', 'PATCH']],
+  ['row disappeared after the partial read', true, ['GET', 'POST']],
 ] as const)('stops before deductions for a %s', async (_, partial, expectedMethods) => {
   if (expectedMethods.length === 2) transport.mockResolvedValueOnce(Response.json(stored))
   const error = { code: 'PGRST116', message: 'Cannot coerce the result to a single JSON object' }
@@ -104,15 +108,38 @@ it('requires authentication before any request', async () => {
   expect(methods()).toEqual([])
 })
 
-it.each(['PATCH', 'DELETE', 'POST'])('propagates a %s failure and stops the deduction sequence', async (method) => {
-  const sequence = ['PATCH', 'DELETE', 'POST']
-  for (const step of sequence.slice(0, sequence.indexOf(method))) {
-    transport.mockResolvedValueOnce(step === 'PATCH' ? Response.json(stored) : new Response(null, { status: 204 }))
-  }
-  const error = { code: '23514', message: 'constraint violation' }
-  transport.mockResolvedValueOnce(Response.json(error, { status: 400 }))
-  await expect(updateTransaction('7', {
-    transaction_type: 'incoming', category: 'salary', incoming_subtype: 'income', deductions: [deduction],
-  })).rejects.toMatchObject(error)
-  expect(methods()).toEqual(sequence.slice(0, sequence.indexOf(method) + 1))
+it('rejects malformed incoming deductions and a missing edit ID before writing', async () => {
+  const paycheck = { transaction_type: 'incoming' as const, category: 'salary', incoming_subtype: 'income' as const }
+  await expect(updateTransaction('7', { ...paycheck, deductions: null! })).rejects.toThrow(/array/)
+  await expect(updateTransaction(null!, { ...paycheck, deductions: [] })).rejects.toThrow(/ID/)
+  expect(methods()).toEqual([])
+})
+
+const paycheck = {
+  transaction_type: 'incoming' as const, amount: 100, date: '2026-12-25',
+  merchant: 'Employer', account_type_id: '1', category: 'salary',
+}
+
+it.each([
+  [undefined, '/rest/v1/transactions'],
+  [[], '/rest/v1/transactions'],
+  [[deduction], '/rest/v1/rpc/save_paycheck_with_deductions'],
+] as const)('creates with deductions %j in one request', async (deductions, path) => {
+  await createTransaction({ ...paycheck, deductions: deductions && [...deductions] })
+  expect(methods()).toEqual(['POST'])
+  expect(new URL(String(transport.mock.calls[0][0])).pathname).toBe(path)
+})
+
+it('rejects null deductions on incoming creation before the parent insert', async () => {
+  await expect(createTransaction({ ...paycheck, deductions: null! })).rejects.toThrow(/array/)
+  expect(methods()).toEqual([])
+})
+
+it('passes an empty array on a partial clear without rounding the parent ID', async () => {
+  const id = '9007199254740993'
+  await updateTransaction(id, { deductions: [] })
+  expect(methods()).toEqual(['GET', 'POST'])
+  expect(JSON.parse(String(transport.mock.calls[1][1]?.body))).toMatchObject({
+    p_id: id, p_transaction: { incoming_subtype: 'reimbursement' }, p_deductions: [],
+  })
 })
