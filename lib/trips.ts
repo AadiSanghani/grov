@@ -281,37 +281,43 @@ export async function updateTrip(
 
   const numericTripId = toNumericTripId(tripId)
 
-  const current = await getTripById(numericTripId)
-  const nextName = input.name !== undefined ? input.name.trim() : current.name
-  if (!nextName) {
-    throw new Error('Trip name is required')
+  const partial = input?.name === undefined || input.start_date === undefined || input.end_date === undefined
+  const current = partial ? await getTripById(numericTripId) : null
+
+  let metadata
+  try {
+    const name = input.name !== undefined ? input.name.trim() : current?.name
+    if (!name) throw new Error('Trip name is required')
+
+    const { start_date = current?.start_date, end_date = current?.end_date } = input
+    const startDate = toDateOnlyOrNull(start_date)
+    const endDate = toDateOnlyOrNull(end_date)
+    validateDateRange(startDate, endDate)
+    metadata = { name, start_date: startDate, end_date: endDate }
+  } catch (error) {
+    // Missing and foreign trips take precedence over invalid metadata.
+    if (!current) await ensureTripOwnership(supabase, userId, numericTripId)
+    throw error
   }
-
-  const nextStartDate =
-    input.start_date !== undefined
-      ? toDateOnlyOrNull(input.start_date)
-      : (current.start_date ? toDateOnlyString(current.start_date) : null)
-  const nextEndDate =
-    input.end_date !== undefined
-      ? toDateOnlyOrNull(input.end_date)
-      : (current.end_date ? toDateOnlyString(current.end_date) : null)
-
-  validateDateRange(nextStartDate, nextEndDate)
 
   const { data, error } = await supabase
     .from('trips')
-    .update({
-      name: nextName,
-      start_date: nextStartDate,
-      end_date: nextEndDate,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...metadata, updated_at: new Date().toISOString() })
     .eq('id', numericTripId)
     .eq('user_id', userId)
     .select('*')
     .single()
 
-  if (error || !data) throw error ?? new Error('Failed to update trip')
+  if (error) {
+    // The primary key filter can match at most one row.
+    if (!current && error.code === 'PGRST116') throw new Error('Trip not found')
+    // Postgres can reject an invalid date before matching the target row.
+    if (!current && error.code?.startsWith('22')) {
+      await ensureTripOwnership(supabase, userId, numericTripId)
+    }
+    throw error
+  }
+  if (!data) throw new Error('Failed to update trip')
   return parseTripRow(data as TripRow)
 }
 
