@@ -28,6 +28,7 @@ export default function AccountDetailPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    let active = true
     const loadStaticData = async () => {
       try {
         setLoading(true)
@@ -39,21 +40,25 @@ export default function AccountDetailPage() {
           getAccounts(),
         ])
 
+        if (!active) return
         setAccount(accountData)
         setRecentTransactions(transactions ?? [])
         setAllAccounts(accountsData ?? [])
       } catch (loadError) {
+        if (!active) return
         console.error("Failed to load account detail:", loadError)
         setError("Account not found or unavailable.")
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
 
     loadStaticData()
+    return () => { active = false }
   }, [accountId])
 
   useEffect(() => {
+    let active = true
     const loadGrowthData = async () => {
       try {
         setLoadingGrowth(true)
@@ -65,16 +70,18 @@ export default function AccountDetailPage() {
 
         const { startDate, endDate, granularity } = getAccountDateRange(growthTimeline)
         const rows = await getAccountGrowthHistory(numericAccountId, startDate, endDate, granularity)
-        setGrowthData(rows)
+        if (active) setGrowthData(rows)
       } catch (growthError) {
+        if (!active) return
         console.error("Failed to load account growth:", growthError)
         setGrowthData([])
       } finally {
-        setLoadingGrowth(false)
+        if (active) setLoadingGrowth(false)
       }
     }
 
     loadGrowthData()
+    return () => { active = false }
   }, [accountId, growthTimeline])
 
   const isMonthOnlyTimeline = getAccountTimeline(growthTimeline).granularity === "monthly"
