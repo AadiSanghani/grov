@@ -11,6 +11,7 @@ interface DatabasePage {
   summary: { totalIncome: number; totalSpending: number; net: number }
 }
 
+const categoryMigration = new URL("../supabase/migrations/20261226130740_optimize_category_ledger.sql", import.meta.url)
 let database: PGlite
 async function ledger(filters = {}, page = 1, size = 50) {
   const response = await database.query<{ result: DatabasePage }>(
@@ -56,6 +57,21 @@ beforeAll(async () => {
       (3000, 'user-b', 'incoming', 99999, 'Private', '2026-10-15', 1, 'paychecks', null, 'income', '2026-10-15');
   `)
   await database.exec(await readFile(new URL("../supabase/migrations/20261031192259_transaction_ledger_pagination.sql", import.meta.url), "utf8"))
+  await database.exec(await readFile(categoryMigration, "utf8"))
+  await database.exec(`
+    insert into public.transactions (id, user_id, category, amount, transaction_type) values
+      (4001, 'aliases', E'Dining\\t  Out', 10, 'outgoing'),
+      (4002, 'aliases', 'dining-out', 20, 'outgoing'),
+      (4003, 'aliases', '', 40, 'outgoing'),
+      (4004, 'aliases', null, 80, 'outgoing'),
+      (4005, 'aliases', 'DINING-OUT', 160, 'outgoing'),
+      (5001, 'many', 'Dining Out', 1, 'outgoing');
+    insert into public.transactions (id, user_id, category)
+      select 5001 + i, 'many', 'label-' || i from generate_series(1, 150) i;
+    insert into public.transactions (id, user_id, category) values
+      (6001, 'oversized', 'Dining' || repeat(' ', 4000) || 'Out'),
+      (6002, 'oversized', (select string_agg(md5(i::text), '') from generate_series(1, 200) i));
+  `)
   await database.exec(`analyze public.transactions; set role authenticated; set request.jwt.claims = '{"sub":"user-a"}';`)
 }, 20000)
 
@@ -91,6 +107,37 @@ describe("indexed transaction ledger database", () => {
     expect((await ledger({ accounts: ["invalid", "999999999999999999"] })).totalCount).toBe(0)
   })
 
+  it("matches exact labels and their whitespace aliases without widening requested spellings", async () => {
+    try {
+      await database.exec(`set request.jwt.claims = '{"sub":"aliases"}'`)
+      const filters = { categories: ["dining-out", "dining-out", null], sort: "amount", order: "asc" }
+      const page = await ledger(filters, 99, 2)
+      expect(page.page).toBe(2)
+      expect(page.transactions.map(row => row.id)).toEqual([4005])
+      expect(page.totalCount).toBe(3)
+      expect(page.summary).toMatchObject({ totalSpending: 190, net: -190 })
+      expect((await ledger({ categories: ["Dining\t  Out"] })).totalCount).toBe(1)
+      expect((await ledger({ categories: ["DINING-OUT"] })).totalCount).toBe(1)
+      expect((await ledger({ categories: ["Dining-Out"] })).totalCount).toBe(0)
+      expect((await ledger({ categories: [""] })).transactions.map(row => row.id)).toEqual([4003])
+      expect((await ledger({ categories: [null] })).totalCount).toBe(0)
+      expect((await ledger({ categories: [] })).totalCount).toBe(5)
+    } finally {
+      await database.exec(`set request.jwt.claims = '{"sub":"user-a"}'`)
+    }
+  })
+
+  it("keeps aliases searchable for high-cardinality and oversized labels", async () => {
+    try {
+      await database.exec(`set request.jwt.claims = '{"sub":"many"}'`)
+      expect((await ledger({ categories: ["dining-out"] })).transactions.map(row => row.id)).toEqual([5001])
+      await database.exec(`set request.jwt.claims = '{"sub":"oversized"}'`)
+      expect((await ledger({ categories: ["dining-out"] })).transactions.map(row => row.id)).toEqual([6001])
+    } finally {
+      await database.exec(`set request.jwt.claims = '{"sub":"user-a"}'`)
+    }
+  })
+
   it("treats punctuation and SQL wildcard characters as literal search text", async () => {
     expect((await ledger({ search: "50%_" })).transactions.map(row => row.id)).toEqual([1])
     expect((await ledger({ search: "a,b" })).transactions.map(row => row.id)).toEqual([1])
@@ -109,15 +156,31 @@ describe("indexed transaction ledger database", () => {
   it("uses caller identity and RLS for both rows and aggregates", async () => {
     try {
       await database.exec(`set request.jwt.claims = '{"sub":"user-b"}';`)
-      const other = await ledger({ user_id: "user-a" })
+      const other = await ledger({ user_id: "user-a", categories: ["paychecks"] })
       expect(other.transactions.map(row => row.id)).toEqual([3000])
       expect(other.summary.totalIncome).toBe(99999)
       await database.exec(`set request.jwt.claims = '{}';`)
-      expect((await ledger()).totalCount).toBe(0)
+      expect((await ledger({ categories: ["paychecks"] })).totalCount).toBe(0)
       await database.exec("set role anon")
       await expect(ledger()).rejects.toThrow(/permission denied/)
     } finally {
       await database.exec(`reset role; set role authenticated; set request.jwt.claims = '{"sub":"user-a"}';`)
+    }
+  })
+
+  it("accepts the installed category indexes and rejects a same-name index with a different predicate", async () => {
+    const migration = await readFile(categoryMigration, "utf8")
+    await database.exec("begin; reset role")
+    try {
+      await database.exec(migration)
+      await database.exec(`
+        drop index public.transactions_oversized_category_owner_idx;
+        create index transactions_oversized_category_owner_idx on public.transactions (user_id)
+          where category is not null;
+      `)
+      await expect(database.exec(migration)).rejects.toThrow(/mismatched prebuilt index public.transactions_oversized_category_owner_idx/)
+    } finally {
+      await database.exec("rollback")
     }
   })
 
