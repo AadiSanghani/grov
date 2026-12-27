@@ -38,6 +38,10 @@ function buildHoldingOverrideForm(holding: DerivedHolding) {
 export function InvestmentsDashboardShell() {
   const [range, setRange] = useState<InvestmentTimeRange>('1Y')
   const currentRange = useRef(range)
+  const handleRangeChange = useCallback((nextRange: InvestmentTimeRange) => {
+    currentRange.current = nextRange
+    setRange(nextRange)
+  }, [])
   const query = useCallback((selectedRange: InvestmentTimeRange = range) => (
     getInvestmentDashboardData({ range: selectedRange })
   ), [range])
@@ -270,7 +274,7 @@ export function InvestmentsDashboardShell() {
         portfolioSeries={data.portfolio_series}
         benchmarkSeries={data.benchmark_series}
         range={range}
-        onRangeChange={(nextRange) => { currentRange.current = nextRange; setRange(nextRange) }}
+        onRangeChange={handleRangeChange}
       />
 
       <div className="space-y-2">

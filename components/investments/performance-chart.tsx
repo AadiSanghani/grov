@@ -1,6 +1,7 @@
 "use client"
 
 import { format } from 'date-fns'
+import { memo } from 'react'
 import {
   CartesianGrid,
   Line,
@@ -41,7 +42,7 @@ function formatDateLabel(value: string): string {
   return format(parsed, 'MMM d')
 }
 
-export function InvestmentsPerformanceChart({
+export const InvestmentsPerformanceChart = memo(function InvestmentsPerformanceChart({
   portfolioSeries,
   benchmarkSeries,
   range,
@@ -123,4 +124,4 @@ export function InvestmentsPerformanceChart({
       </CardContent>
     </Card>
   )
-}
+})
