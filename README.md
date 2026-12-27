@@ -75,6 +75,12 @@ Filters and sorting run in Postgres. Search is debounced by 250 ms; changing a f
 
 Supabase is accessed from the server using a client that passes the Clerk session token (`ssr/client.ts`), so RLS policies should key off the same user identity your migrations expect (e.g. JWT `sub`).
 
+### Rolling out the net-worth chart
+
+1. Before promoting the new app to an environment, apply [the net-worth migration](supabase/migrations/20261226124917_net_worth_history_window.sql) to that environment’s Supabase project. For an automatic production deployment on merge, complete this step and the readiness check before merging. The Vercel build runs `next build` and migrations run separately.
+2. While the previous app is still serving, call `POST /rest/v1/rpc/get_net_worth_history` on that project with its publishable key, a signed-in test account’s Clerk bearer token, and a JSON body such as `{"p_start":"2026-12-01","p_end":"2026-12-26","p_granularity":"daily"}`. Use a period with known activity and compare the returned dates and totals with the current chart. If PostgREST returns `PGRST202` after the migration commits, reload its schema cache with `NOTIFY pgrst, 'reload schema';` and repeat the check. Promote once the signed-in call succeeds.
+3. After promotion, check the Dashboard and Accounts charts for the same account. If rollback is needed, restore the previous app deployment and leave the additive function installed. That app continues to read the original tables.
+
 ## Project layout (high level)
 
 Workspace pages use `components/page-layout.tsx` for a consistent header and content width. Reports and Investments share `components/section-tabs.tsx`; reports and portfolio summaries share `components/metric-strip.tsx`. Report totals and trends are calculated in `lib/report-summary.ts` so the overview and detail pages use the same definitions.
