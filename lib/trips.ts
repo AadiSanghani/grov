@@ -2,6 +2,7 @@
 
 import { auth } from '@clerk/nextjs/server'
 import { createServerSupabaseClient } from '@/ssr/client'
+import { readPages } from './read-pages'
 import { ensureTripOwnership, toNumericTripId } from './trip-access'
 import {
   type Transaction,
@@ -426,6 +427,24 @@ function buildTripMetrics(trip: Trip, transactions: Transaction[]): TripMetrics 
   }
 }
 
+// A capped link response can make a linked candidate look unchecked or available.
+async function getPickerLinks(
+  supabase: ReturnType<typeof createServerSupabaseClient>,
+  userId: string
+): Promise<TripTransactionLinkRow[]> {
+  const links: TripTransactionLinkRow[] = []
+  const pages = readPages<TripTransactionLinkRow & { id: number }>((after, limit) => {
+    const query = supabase.from('trip_transactions')
+      .select('id, trip_id, transaction_id')
+      .eq('user_id', userId)
+      .order('id')
+      .limit(limit)
+    return after ? query.gt('id', after.id) : query
+  })
+  for await (const page of pages) links.push(...page)
+  return links
+}
+
 export async function getTravelTransactionsForTrip(
   tripId: string | number
 ): Promise<TripTravelCandidate[]> {
@@ -437,7 +456,7 @@ export async function getTravelTransactionsForTrip(
   await ensureTripOwnership(supabase, userId, numericTripId)
 
   const [allLinks, outgoingTxs] = await Promise.all([
-    getTripLinkRows(supabase, userId),
+    getPickerLinks(supabase, userId),
     (async () => {
       const { data, error } = await supabase
         .from('transactions')
@@ -447,7 +466,8 @@ export async function getTravelTransactionsForTrip(
         .order('date', { ascending: false })
 
       if (error) throw error
-      return ((data ?? []) as TransactionRow[]).map(mapTransactionRow)
+      if (!data) throw new Error('Missing travel transactions')
+      return (data as TransactionRow[]).map(mapTransactionRow)
     })(),
   ])
 
@@ -464,93 +484,19 @@ export async function getTravelTransactionsForTrip(
     }))
 }
 
-export async function setTripTravelTransactions(
+export async function applyTripTransactionChanges(
   tripId: string | number,
-  transactionIds: string[]
-): Promise<{ linked: number; unlinked: number }> {
-  const supabase = createServerSupabaseClient()
+  added: string[],
+  removed: string[]
+): Promise<void> {
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
+  if (!added.length && !removed.length) return
 
-  const numericTripId = toNumericTripId(tripId)
-  await ensureTripOwnership(supabase, userId, numericTripId)
-
-  const requestedIds = Array.from(
-    new Set(
-      transactionIds
-        .map((id) => Number(id))
-        .filter((id) => Number.isInteger(id) && id > 0)
-    )
-  )
-
-  let allowedIds: number[] = []
-  if (requestedIds.length > 0) {
-    const { data: eligibleRows, error: eligibleError } = await supabase
-      .from('transactions')
-      .select('id, category')
-      .eq('user_id', userId)
-      .eq('transaction_type', 'outgoing')
-      .in('id', requestedIds)
-
-    if (eligibleError) throw eligibleError
-
-    const { data: existingLinks, error: linksError } = await supabase
-      .from('trip_transactions')
-      .select('trip_id, transaction_id')
-      .eq('user_id', userId)
-      .in('transaction_id', requestedIds)
-
-    if (linksError) throw linksError
-
-    const linkRows = (existingLinks ?? []) as TripTransactionLinkRow[]
-    const { currentTripIds, otherTripIds } = classifyTripLinks(linkRows, numericTripId)
-
-    allowedIds = (eligibleRows ?? [])
-      .filter((row) => isTravelCategory(row.category))
-      .filter((row) => {
-        const id = Number(row.id)
-        return currentTripIds.has(id) || !otherTripIds.has(id)
-      })
-      .map((row) => Number(row.id))
-  }
-
-  const currentLinks = await getTripLinkRows(supabase, userId, numericTripId)
-  const currentIds = currentLinks.map((link) => link.transaction_id)
-
-  const desiredSet = new Set(allowedIds)
-  const currentSet = new Set(currentIds)
-
-  const toAdd = allowedIds.filter((id) => !currentSet.has(id))
-  const toRemove = currentIds.filter((id) => !desiredSet.has(id))
-
-  if (toAdd.length > 0) {
-    const { error } = await supabase
-      .from('trip_transactions')
-      .upsert(
-        toAdd.map((transactionId) => ({
-          user_id: userId,
-          trip_id: numericTripId,
-          transaction_id: transactionId,
-        })),
-        { onConflict: 'trip_id,transaction_id' }
-      )
-
-    if (error) throw error
-  }
-
-  if (toRemove.length > 0) {
-    const { error } = await supabase
-      .from('trip_transactions')
-      .delete()
-      .eq('user_id', userId)
-      .eq('trip_id', numericTripId)
-      .in('transaction_id', toRemove)
-
-    if (error) throw error
-  }
-
-  return {
-    linked: toAdd.length,
-    unlinked: toRemove.length,
-  }
+  const { error } = await createServerSupabaseClient().rpc('apply_trip_transaction_changes', {
+    p_trip: toNumericTripId(tripId),
+    p_add: added,
+    p_remove: removed,
+  })
+  if (error) throw error
 }
