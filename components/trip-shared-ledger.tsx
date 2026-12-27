@@ -305,7 +305,7 @@ function SharedLedgerOverview({ summary }: { summary: TripSharedLedgerSummary })
   )
 }
 
-function SharedLedgerTable({
+const SharedLedgerTable = React.memo(function SharedLedgerTable({
   entries,
   categories,
   summary,
@@ -386,7 +386,7 @@ function SharedLedgerTable({
       </table>
     </div>
   )
-}
+})
 
 function SharedLedgerReconcile({
   batches,
@@ -1292,6 +1292,9 @@ function ManualSharedExpenseDialog({
     if (!open) return
     setAccountId((current) => current || firstAccountId)
   }, [firstAccountId, open])
+
+  // Release the modal during a pending save so its exit animation and ledger refresh do not compete.
+  if (submitting && !open) return null
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
