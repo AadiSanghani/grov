@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Transactions from "@/app/transactions/page"
 import type { Transaction } from "@/lib/types"
 import type { LedgerPage } from "@/lib/ledger/pagination"
@@ -21,8 +21,12 @@ vi.mock("@/lib/categories", () => ({ getCategories: actions.categories }))
 vi.mock("@/lib/telemetry", () => ({ trackEvent: vi.fn() }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/components/add-transaction-dialog", () => ({
-  AddTransactionDialog: ({ open }: { open: boolean }) =>
-    open ? <div role="dialog" aria-label="Add transaction" /> : null,
+  AddTransactionDialog: ({ open, onAfterSave }: { open: boolean; onAfterSave: () => Promise<void> }) =>
+    open ? (
+      <div role="dialog" aria-label="Add transaction">
+        <button onClick={onAfterSave}>Finish save</button>
+      </div>
+    ) : null,
 }))
 vi.mock("@/components/edit-transaction-dialog", () => ({
   EditTransactionDialog: () => null,
@@ -61,6 +65,9 @@ beforeEach(() => {
   actions.remove.mockReset()
   window.history.replaceState(null, "", "/transactions")
 })
+afterEach(() => { vi.useRealTimers() })
+
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 describe("ledger loading and mutations", () => {
   it("enables the N shortcut only after the editor reference data loads", async () => {
@@ -186,6 +193,60 @@ describe("ledger loading and mutations", () => {
     await act(async () => resolveOld(pageResult([{ ...transaction, merchant: "Obsolete match" }])))
     expect(screen.queryByText("Obsolete match")).not.toBeInTheDocument()
     expect(screen.getByText("Newest match")).toBeVisible()
+  })
+
+  it("shares one timer for both amount bounds and resets the page as soon as typing starts", async () => {
+    vi.useFakeTimers()
+    window.history.replaceState(null, "", "/transactions?page=2")
+    actions.get.mockResolvedValue(pageResult())
+    render(<Transactions />)
+    await advance(0)
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    const min = screen.getByLabelText("Minimum amount")
+    fireEvent.change(min, { target: { value: "1" } })
+    await advance(50)
+    fireEvent.change(min, { target: { value: "12.34" } })
+    await advance(50)
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "20" } })
+    expect(window.location.search).toBe("?min=12.34&max=20")
+    expect(screen.getByRole("button", { name: "Remove Min $12.34" })).toBeVisible()
+    await advance(249)
+    expect(actions.get).toHaveBeenCalledTimes(1)
+    await advance(1)
+    expect(actions.get).toHaveBeenCalledTimes(2)
+    expect(actions.get).toHaveBeenLastCalledWith(expect.objectContaining({ amountMin: 12.34, amountMax: 20 }), 1)
+
+    fireEvent.change(min, { target: { value: "0" } })
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-10-01" } })
+    await advance(0)
+    expect(actions.get).toHaveBeenCalledTimes(3)
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    await advance(0)
+    expect(actions.get).toHaveBeenCalledTimes(4)
+    await advance(250)
+    expect(actions.get).toHaveBeenCalledTimes(4)
+  })
+
+  it.each(["Retry", "Finish save"])("%s consumes the pending read for the same amount filter", async (action) => {
+    vi.useFakeTimers()
+    actions.get.mockResolvedValueOnce(pageResult())
+    render(<Transactions />)
+    await advance(0)
+    if (action === "Retry") {
+      actions.get.mockRejectedValueOnce(new Error("offline"))
+      fireEvent.click(screen.getByRole("button", { name: "Refresh transactions" }))
+      await advance(0)
+    } else {
+      fireEvent.keyDown(window, { key: "n" })
+    }
+    actions.get.mockClear().mockResolvedValueOnce(pageResult()).mockRejectedValue(new Error("duplicate read"))
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }))
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "0" } })
+    fireEvent.click(screen.getByRole("button", { name: action }))
+    expect(actions.get).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ amountMax: 0 }), 1)
+    await advance(250)
+    expect(actions.get).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("refreshes the current page without clearing rows", async () => {

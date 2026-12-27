@@ -20,6 +20,7 @@ import { getCategories, type Category } from "@/lib/categories"
 import { trackEvent } from "@/lib/telemetry"
 import { toLocalDateString } from "@/lib/utils"
 import { ledgerRequest, type LedgerPage } from "@/lib/ledger/pagination"
+import { serializeFilters } from "@/lib/ledger/filters"
 import { shouldOpenTransaction } from "@/lib/ledger/keyboard"
 import { useLedgerFilters } from "@/hooks/use-ledger-filters"
 
@@ -43,7 +44,8 @@ export default function Transactions() {
     () => JSON.stringify(ledgerRequest(filters, pagination.page)),
     [filters, pagination.page]
   )
-  const previousSearch = useRef(filters.search)
+  const previousFilters = useRef(filters)
+  const scheduledRead = useRef<{ key: string; timer: number } | null>(null)
   const pageStatus = useRef<HTMLParagraphElement>(null)
   const restorePageFocus = useRef(false)
   const referenceDataLoaded = useRef(false)
@@ -52,6 +54,10 @@ export default function Transactions() {
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set())
 
   const loadData = useCallback(async () => {
+    if (scheduledRead.current?.key === requestKey) {
+      window.clearTimeout(scheduledRead.current.timer)
+      scheduledRead.current = null
+    }
     const version = ++request.current
     setLoading(true)
     setError("")
@@ -80,14 +86,24 @@ export default function Transactions() {
   }, [filters, pagination.page, requestKey])
 
   useEffect(() => {
-    const delay = previousSearch.current !== filters.search ? 250 : 0
-    previousSearch.current = filters.search
-    const timer = window.setTimeout(() => void loadData(), delay)
+    const previous = previousFilters.current
+    const { search, amountMin, amountMax } = filters
+    const typing =
+      search !== previous.search ||
+      amountMin !== previous.amountMin ||
+      amountMax !== previous.amountMax
+    // A combined change (e.g. clearing a category and a bound) still reads immediately.
+    const debounce = typing &&
+      serializeFilters({ ...previous, search, amountMin, amountMax }) === serializeFilters(filters)
+    previousFilters.current = filters
+    const timer = window.setTimeout(() => void loadData(), debounce ? 250 : 0)
+    scheduledRead.current = { key: requestKey, timer }
     return () => {
       window.clearTimeout(timer)
+      scheduledRead.current = null
       request.current += 1
     }
-  }, [filters.search, loadData])
+  }, [filters, requestKey, loadData])
   const tracked = useRef(false)
   useEffect(() => {
     if (loaded && !tracked.current) {
