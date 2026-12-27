@@ -501,15 +501,13 @@ export async function getInvestmentRealizedData(input?: {
   const soldPositions = new Set(transactions
     .filter((tx) => tx.transaction_type === 'SELL')
     .map((tx) => makePositionKey(tx.account_type_id, tx.security_id)))
-  if (soldPositions.size === 0) {
-    return {
-      rows: [],
-      totals: { proceeds_cad: 0, cost_basis_cad: 0, realized_pnl_cad: 0 },
-    }
+  const empty: InvestmentRealizedData = {
+    rows: [],
+    totals: { proceeds_cad: 0, cost_basis_cad: 0, realized_pnl_cad: 0 },
   }
+  if (soldPositions.size === 0) return empty
 
   const securityById = buildSecurityMap(transactions)
-
   const soldTransactions: InvestmentTransaction[] = []
   const soldCurrencies = new Set<string>()
   const heldCurrencies = new Set<string>()
@@ -524,6 +522,14 @@ export async function getInvestmentRealizedData(input?: {
     currencies.add(normalizeCurrency(security?.quote_currency ?? trade))
     if (trade !== CAD_CURRENCY) tradeCurrencies.add(trade)
   }
+
+  const ticker = input?.ticker?.toUpperCase()
+  // Realized rows inherit the opening position's ticker. Replay ambiguous joins.
+  if (ticker && soldTransactions.every((tx) => {
+    const security = securityById.get(tx.security_id)
+    return security?.ticker && tx.security?.id === tx.security_id &&
+      tx.security.ticker === security.ticker && security.ticker.toUpperCase() !== ticker
+  })) return empty
 
   const valuationDate = todayDate()
   const dateBounds = transactions.reduce(
@@ -561,7 +567,7 @@ export async function getInvestmentRealizedData(input?: {
   })
 
   const filtered = realizedRows.filter((row) => {
-    if (input?.ticker && row.ticker.toUpperCase() !== input.ticker.toUpperCase()) {
+    if (ticker && row.ticker.toUpperCase() !== ticker) {
       return false
     }
 
