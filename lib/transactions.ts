@@ -1,33 +1,12 @@
 'use server'
 
 import { createServerSupabaseClient, requireUserId } from '@/ssr/client'
-import { recentTransactionsQuery } from './transaction-reads'
-import { Transaction } from './types'
+import { readCashFlowTransactions, recentTransactionsQuery, type TransactionRow } from './transaction-reads'
+import type { Transaction } from './types'
 import { createDeductions, deleteDeductionsByTransactionId, getDeductionsByTransactionId } from './deductions'
 import { normalizeIncomingSubtype, parseLocalDate, toDateOnlyString } from './utils'
 import { ledgerRequest, type LedgerPage } from './ledger/pagination'
 import type { TransactionFilters } from './types'
-
-interface TransactionRow {
-  id?: string | number
-  user_id?: string
-  transaction_type: 'outgoing' | 'incoming' | 'transfer'
-  incoming_subtype?: 'income' | 'reimbursement' | null
-  amount: number
-  merchant: string
-  date: string
-  account_type_id: string | number | null
-  category: string
-  notes?: string | null
-  spending_amount?: number | null
-  to_account_type_id?: string | number | null
-  affects_balance?: boolean | null
-  trip_id?: string | number | null
-  trip_entry_id?: string | number | null
-  source_type?: string | null
-  created_at?: string | null
-  updated_at?: string | null
-}
 
 function mapTransactionForClient(row: TransactionRow): Transaction {
   return {
@@ -87,6 +66,11 @@ export async function getTransactionsInRange(startDate: string, endDate: string)
     .gte('date', startDate).lte('date', endDate).order('date', { ascending: false })
   if (error) throw error
   return data?.map(mapTransactionForClient) as Transaction[]
+}
+
+export async function getCashFlowTransactions(startDate: string, endDate: string): Promise<Transaction[]> {
+  const userId = await requireUserId()
+  return readCashFlowTransactions(createServerSupabaseClient(), userId, startDate, endDate, mapTransactionForClient)
 }
 
 export async function getRecentTransactionsForAccount(accountId: string | number, limit = 10) {

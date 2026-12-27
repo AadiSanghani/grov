@@ -132,6 +132,11 @@ export interface Transaction {
   updated_at?: Date
 }
 
+export type CashFlowTransaction = Pick<Transaction,
+  | "id" | "transaction_type" | "incoming_subtype" | "amount" | "merchant" | "category"
+  | "account_type_id" | "to_account_type_id" | "spending_amount" | "affects_balance" | "deductions"
+>
+
 export interface DailyBalance {
   id?: number
   user_id?: string
