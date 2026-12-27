@@ -10,13 +10,11 @@ import { MetricStrip } from "@/components/metric-strip"
 import { ReportStatus } from "@/components/reports/report-status"
 import { Button } from "@/components/ui/button"
 import { useReportsContext } from "@/app/reports/context"
-import { getAccounts } from "@/lib/accounts"
 import { getCategories, type Category } from "@/lib/categories"
-import { getTransactionsInRange } from "@/lib/transactions"
-import type { AccountMap } from "@/lib/cash-flow-graph"
+import { getIncomeCategoryTransactions, getTransactionsInRange } from "@/lib/transactions"
 import type { Transaction } from "@/lib/types"
 import { getSpendingAmount } from "@/lib/utils"
-import { groupReportCategories, reportCurrency, toReportAccountMap } from "@/lib/report-summary"
+import { groupReportCategories, reportCurrency } from "@/lib/report-summary"
 
 const RECENT_LIMIT = 20
 const CATEGORY_PAGE_SIZE = 50
@@ -62,7 +60,6 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
   const { startDate, endDate } = useReportsContext()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [categories, setCategories] = useState<Category[]>([])
-  const [accountsMap, setAccountsMap] = useState<AccountMap>({})
   const [loading, setLoading] = useState(true)
   const [loadedPeriod, setLoadedPeriod] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -82,15 +79,15 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
       setLoading(true)
       setError(null)
       try {
-        const [nextTransactions, nextCategories, accounts] = await Promise.all([
-          getTransactionsInRange(startDate, endDate),
+        const [nextTransactions, nextCategories] = await Promise.all([
+          kind === "income"
+            ? getIncomeCategoryTransactions(startDate, endDate)
+            : getTransactionsInRange(startDate, endDate),
           getCategories(),
-          kind === "income" ? getAccounts({ includeArchived: true }) : Promise.resolve([]),
         ])
         if (!active) return
         setTransactions(nextTransactions ?? [])
         setCategories((nextCategories ?? []) as Category[])
-        setAccountsMap(toReportAccountMap(accounts))
         setLoadedPeriod(`${startDate} to ${endDate}`)
       } catch (fetchError) {
         console.error(`Failed to load ${kind} report:`, fetchError)
@@ -104,11 +101,12 @@ export function CategoryReport({ kind }: { kind: "spending" | "income" }) {
   }, [startDate, endDate, kind, retry])
 
   const report = useMemo(() => {
-    const { included, grouped, rows: categoryRows } = groupReportCategories(transactions, categories, accountsMap, kind)
+    // The income query already excludes investment accounts.
+    const { included, grouped, rows: categoryRows } = groupReportCategories(transactions, categories, {}, kind)
     const rows = categoryRows.map((row, index) => ({ ...row, color: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }))
     const total = rows.reduce((sum, row) => sum + row.amount, 0)
     return { rows, total, included, grouped }
-  }, [transactions, categories, accountsMap, kind])
+  }, [transactions, categories, kind])
 
   const selected = useMemo(() => selectedCategory
     ? report.included.filter((transaction) => transaction.category === selectedCategory)
