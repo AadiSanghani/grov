@@ -23,6 +23,13 @@ interface TripRow {
   updated_at?: string | null
 }
 
+interface TripListSummaryRow extends TripRow {
+  total_spend: number
+  transaction_count: number
+  largest_expense: number
+  days: number
+}
+
 interface TripTransactionLinkRow {
   trip_id: number
   transaction_id: number
@@ -218,20 +225,6 @@ async function getTransactionsByIds(
   return mapped
 }
 
-async function getTrips(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  userId: string
-): Promise<Trip[]> {
-  const { data, error } = await supabase
-    .from('trips')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-
-  if (error) throw error
-  return (data ?? []).map((row) => parseTripRow(row as TripRow))
-}
-
 export async function getTripById(tripId: string | number): Promise<Trip> {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
@@ -337,62 +330,45 @@ export async function deleteTrip(tripId: string | number): Promise<void> {
   if (error) throw error
 }
 
+function isTripDate(value: string | null): boolean {
+  if (value === null) return true
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
 export async function getTripsWithMetrics(): Promise<TripWithMetrics[]> {
   const supabase = createServerSupabaseClient()
   const { userId } = await auth()
   if (!userId) throw new Error('User not authenticated')
 
-  const trips = await getTrips(supabase, userId)
-  if (trips.length === 0) return []
+  // Count the single SQL result, including when its JSON array is empty. The SDK
+  // normalizes a 404 with an array body to a successful [] without a count.
+  const { data, error, count } = await supabase.rpc('get_trip_list_summaries', {}, { count: 'exact' })
+  if (error) throw error
+  if (count !== 1 || !Array.isArray(data)) throw new Error('Invalid trip summaries')
 
-  const tripIds = trips
-    .map((trip) => Number(trip.id))
-    .filter((id) => Number.isInteger(id) && id > 0)
-
-  if (tripIds.length === 0) {
-    return trips.map((trip) => ({
-      ...trip,
-      metrics: {
-        totalSpend: 0,
-        transactionCount: 0,
-        avgPerDay: 0,
-        largestExpense: 0,
-      },
-    }))
-  }
-
-  const { data: linksData, error: linksError } = await supabase
-    .from('trip_transactions')
-    .select('trip_id, transaction_id')
-    .eq('user_id', userId)
-    .in('trip_id', tripIds)
-
-  if (linksError) throw linksError
-
-  const links = (linksData ?? []) as TripTransactionLinkRow[]
-  const txIds = Array.from(new Set(links.map((link) => link.transaction_id)))
-  const txs = await getTransactionsByIds(supabase, userId, txIds)
-  const txMap = new Map<string, Transaction>()
-  for (const tx of txs) {
-    if (!tx.id) continue
-    txMap.set(tx.id, tx)
-  }
-
-  const groupedByTrip = new Map<string, Transaction[]>()
-  for (const link of links) {
-    const tripKey = String(link.trip_id)
-    const tx = txMap.get(String(link.transaction_id))
-    if (!tx) continue
-    const list = groupedByTrip.get(tripKey) ?? []
-    list.push(tx)
-    groupedByTrip.set(tripKey, list)
-  }
-
-  return trips.map((trip) => {
-    const rows = groupedByTrip.get(String(trip.id)) ?? []
+  const ids = new Set<number>()
+  return (data as TripListSummaryRow[]).map((row) => {
+    if (!row || row.user_id !== userId || !Number.isSafeInteger(row.id) || ids.has(row.id)
+      || typeof row.name !== 'string' || !row.name.trim()
+      || !isTripDate(row.start_date) || !isTripDate(row.end_date)
+      || ![row.created_at, row.updated_at].every(value =>
+        value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value))))
+      || !Number.isFinite(row.total_spend) || !Number.isFinite(row.largest_expense) || row.largest_expense < 0
+      || !Number.isSafeInteger(row.transaction_count) || row.transaction_count < 0
+      || !Number.isSafeInteger(row.days) || row.days < 0) {
+      throw new Error('Invalid trip summaries')
+    }
+    ids.add(row.id)
     return {
-      ...trip,
-      metrics: buildSummaryMetrics(trip, rows),
+      ...parseTripRow(row),
+      metrics: {
+        totalSpend: row.total_spend,
+        transactionCount: row.transaction_count,
+        largestExpense: row.largest_expense,
+        avgPerDay: row.total_spend / Math.max(1, row.days),
+      },
     }
   })
 }
