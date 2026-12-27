@@ -11,6 +11,7 @@ import { ReportStatus } from "@/components/reports/report-status"
 import { useReportsContext } from "@/app/reports/context"
 import { getAccounts } from "@/lib/accounts"
 import { getCategories, type Category } from "@/lib/categories"
+import { getReportSpendingInRange } from "@/lib/report-spending"
 import { getTransactionsInRange } from "@/lib/transactions"
 import type { Transaction } from "@/lib/types"
 import type { AccountMap } from "@/components/mermaid-sankey"
@@ -21,7 +22,7 @@ interface OverviewData {
   transactions: Transaction[]
   accountsMap: AccountMap
   categories: Category[]
-  previousTransactions: Transaction[] | null
+  previousSpending: number | null
 }
 
 function Breakdown({ title, rows, total, href }: {
@@ -66,15 +67,15 @@ export function ReportsOverview() {
       setError(null)
       try {
         const previous = timeline === "all-time" ? null : previousReportRange(startDate, endDate)
-        const [transactions, accounts, categories, previousTransactions] = await Promise.all([
+        const [transactions, accounts, categories, previousSpending] = await Promise.all([
           getTransactionsInRange(startDate, endDate),
           getAccounts({ includeArchived: true }),
           getCategories(),
-          previous ? getTransactionsInRange(previous.startDate, previous.endDate) : Promise.resolve(null),
+          previous ? getReportSpendingInRange(previous.startDate, previous.endDate) : Promise.resolve(null),
         ])
         if (!active) return
         const accountsMap = toReportAccountMap(accounts ?? [])
-        setData({ period: { startDate, endDate }, transactions: transactions ?? [], accountsMap, categories: (categories ?? []) as Category[], previousTransactions })
+        setData({ period: { startDate, endDate }, transactions: transactions ?? [], accountsMap, categories: (categories ?? []) as Category[], previousSpending })
       } catch (fetchError) {
         console.error("Failed to load reports overview:", fetchError)
         if (active) setError("Unable to load this period. Please try again.")
@@ -89,20 +90,20 @@ export function ReportsOverview() {
   const report = useMemo(() => {
     if (!data) return null
     const summary = summarizeReport(data.transactions, data.accountsMap)
-    const previous = data.previousTransactions ? summarizeReport(data.previousTransactions, data.accountsMap) : null
     const spending = groupReportCategories(data.transactions, data.categories, data.accountsMap, "spending").rows.slice(0, 5)
     const income = groupReportCategories(data.transactions, data.categories, data.accountsMap, "income").rows.slice(0, 5)
-    return { summary, previous, spending, income, trend: reportTrend(data.transactions, data.accountsMap, data.period.startDate, data.period.endDate) }
+    return { summary, spending, income, trend: reportTrend(data.transactions, data.accountsMap, data.period.startDate, data.period.endDate) }
   }, [data])
 
   if (!report || !data) {
     return <div aria-busy={loading}><ReportStatus loading={loading} error={error} loadedPeriod={loadedPeriod} onRetry={() => setRetry((value) => value + 1)} /></div>
   }
 
-  const { summary, previous, spending, income, trend } = report
+  const { summary, spending, income, trend } = report
   const monthlyTrend = differenceInCalendarDays(parseISO(data.period.endDate), parseISO(data.period.startDate)) > 90
   const hasActivity = summary.income !== 0 || summary.spending !== 0
-  const spendingChange = previous && previous.spending > 0 ? (summary.spending - previous.spending) / previous.spending * 100 : null
+  const { previousSpending } = data
+  const spendingChange = previousSpending !== null && previousSpending > 0 ? (summary.spending - previousSpending) / previousSpending * 100 : null
   const takeaway = !hasActivity
     ? "No reportable activity in this period yet."
     : spendingChange !== null
