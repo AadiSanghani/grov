@@ -296,7 +296,7 @@ function SharedLedgerOverview({ summary }: { summary: TripSharedLedgerSummary })
   )
 }
 
-function SharedLedgerTable({
+const SharedLedgerTable = React.memo(function SharedLedgerTable({
   entries,
   categories,
   summary,
@@ -377,7 +377,7 @@ function SharedLedgerTable({
       </table>
     </div>
   )
-}
+})
 
 function SharedLedgerReconcile({
   batches,
